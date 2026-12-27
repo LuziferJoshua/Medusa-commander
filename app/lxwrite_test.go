@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -431,5 +432,88 @@ func TestLinuxRetry(t *testing.T) {
 		if n != c.good || (err == nil) != (n == len(b)) || !bytes.Equal(p[:n], b[:n]) || c.d.n > 25 {
 			t.Errorf("%s: %d Byte, %v, %d Versuche", c.what, n, err, c.d.n)
 		}
+	}
+}
+
+// Alles auf der Linux-Partition markiert: Die Ordner des Systems bleiben außen vor, einzeln
+// markiert kommen sie mit.
+func TestLinuxSortSystem(t *testing.T) {
+	src := t.TempDir()
+	for _, n := range []string{"etc/logo.png", "usr/share/icons/symbol.png", "bin/x.png", "home/anna/Bilder/foto.jpg", "media/film.mp4", "bild.jpg"} {
+		p := filepath.Join(src, filepath.FromSlash(n))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, bytes.Repeat([]byte(n), 9000), 0o644)
+	}
+	root := lxTestDisk(t, extImage(t, 64, "-t ext4"))
+	lxOf(root).allow(true)
+	defer lxOf(root).allow(false)
+	var up []source
+	l, _ := os.ReadDir(src)
+	for _, d := range l {
+		up = append(up, source{path: filepath.Join(src, d.Name())})
+	}
+	if j := lxCopy(t, up, root, policySkip, options{Workers: 1}); len(j.errs) > 0 {
+		t.Fatal(j.errs)
+	}
+	plan := func(names ...string) (got string, f sortFound) {
+		t.Helper()
+		j := &sortJob{target: t.TempDir(), levels: kindPresets[0].levels, cat: catIn}
+		for _, n := range names {
+			j.src = append(j.src, source{path: filepath.Join(root, n)})
+		}
+		p, f, err := j.plan(func() bool { return false }, func(string) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range p.files {
+			got += filepath.Base(x.src) + " "
+		}
+		return got, f
+	}
+	all, f := plan("bild.jpg", "bin", "etc", "home", "lost+found", "media", "usr")
+	if all != "bild.jpg foto.jpg film.mp4 " || f.sysDirs != 4 || !strings.Contains(f.text(), "bin, etc, lost+found, usr") {
+		t.Error(all, f.sysDirs, f.text())
+	}
+	if one, _ := plan("usr"); one != "symbol.png " {
+		t.Error("einzeln markiert", one)
+	}
+}
+
+// Ein beschädigtes Dateisystem: Ein Ordner enthält sich selbst.
+func TestLinuxLoop(t *testing.T) {
+	if _, err := exec.LookPath("debugfs"); err != nil {
+		t.Skip("debugfs fehlt")
+	}
+	img := extImage(t, 16, "-t ext4")
+	foto := filepath.Join(t.TempDir(), "foto.jpg")
+	os.WriteFile(foto, bytes.Repeat([]byte("x"), 90_000), 0o644)
+	for _, c := range []string{"mkdir /a", "mkdir /a/b", "write " + foto + " /a/b/foto.jpg", "ln /a /a/b/kreis", "ln / /a/wurzel", "symlink /a/X11 ."} {
+		if out, err := exec.Command("debugfs", "-w", "-R", c, img).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	root := lxTestDisk(t, img)
+	if l, _ := rdDir(filepath.Join(root, "a", "b")); len(l) != 2 {
+		t.Fatal("Kreis fehlt", l)
+	}
+	dirs, files := 0, 0
+	rdWalk(root, func(p string, d fs.DirEntry, err error) error {
+		if d.IsDir() {
+			dirs++
+		} else if d.Type().IsRegular() { // X11 → „.“ ist ein Verweis und kein Ordner
+			files++
+		}
+		if dirs > 50 {
+			t.Fatal("läuft im Kreis", p)
+		}
+		return nil
+	})
+	if dirs != 4 || files != 1 { // Wurzel, lost+found, a, b
+		t.Error(dirs, files)
+	}
+	r := newIdxRun(driveInfo{root: root}, true)
+	r.work(func() bool { return r.dirs > 50 }, nil)
+	if len(r.files) != 1 || r.dirs > 4 {
+		t.Error("Verzeichnis", r.dirs, len(r.files))
 	}
 }

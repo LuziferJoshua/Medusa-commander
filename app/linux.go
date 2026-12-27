@@ -574,7 +574,16 @@ func rdInfo(path string, follow bool) (fs.FileInfo, error) {
 	return lxInfo{filepath.Base(path), in}, nil
 }
 
-// rdWalk geht durch alle Unterordner, wie filepath.WalkDir.
+// lxDirNo: Nummer eines Ordners auf seiner Linux-Partition, 0 = keiner von dort.
+func lxDirNo(d fs.DirEntry) uint32 {
+	if e, ok := d.(lxEntry); ok && e.IsDir() {
+		return e.ino
+	}
+	return 0
+}
+
+// rdWalk geht durch alle Unterordner, wie filepath.WalkDir. Verweisen folgt es nicht. Zeigt auf
+// einer beschädigten Linux-Partition ein Ordner im Kreis, ist beim zweiten Mal Schluss.
 func rdWalk(root string, fn fs.WalkDirFunc) error {
 	if !lxIs(root) {
 		return filepath.WalkDir(lp(root), fn)
@@ -583,8 +592,18 @@ func rdWalk(root string, fn fs.WalkDirFunc) error {
 	if err != nil {
 		return fn(root, nil, err)
 	}
+	seen := map[uint32]bool{}
+	if in, ok := st.(lxInfo); ok {
+		seen[in.in.no] = true
+	}
 	var walk func(path string, d fs.DirEntry) error
 	walk = func(path string, d fs.DirEntry) error {
+		if no := lxDirNo(d); no != 0 {
+			if seen[no] {
+				return nil
+			}
+			seen[no] = true
+		}
 		if err := fn(path, d, nil); err != nil || !d.IsDir() {
 			if err == fs.SkipDir && d.IsDir() {
 				err = nil

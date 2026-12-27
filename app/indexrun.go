@@ -18,7 +18,8 @@ import (
 // ★-Ansicht, bevor die Suche fertig ist, steigen alle Threads mit hoher
 // Priorität ein, genau dort, wo sie gerade steht.
 type idxRun struct {
-	d    driveInfo // Laufwerk bzw. nur root = der durchsuchte Ordner
+	seen map[uint32]bool // Ordner einer Linux-Partition, die schon dran waren
+	d    driveInfo       // Laufwerk bzw. nur root = der durchsuchte Ordner
 	wide bool
 
 	mu    sync.Mutex
@@ -37,7 +38,7 @@ type idxRun struct {
 }
 
 func newIdxRun(d driveInfo, wide bool) *idxRun {
-	r := &idxRun{d: d, wide: wide, todo: []string{d.root}, done: make(chan struct{}), start: time.Now()}
+	r := &idxRun{d: d, wide: wide, todo: []string{d.root}, done: make(chan struct{}), start: time.Now(), seen: map[uint32]bool{2: true}} // 2 = Wurzel
 	r.cond = sync.NewCond(&r.mu)
 	return r
 }
@@ -67,6 +68,15 @@ func (r *idxRun) work(stop func() bool, rest func()) {
 		for _, de := range list {
 			full := filepath.Join(dir, de.Name())
 			if de.IsDir() {
+				if no := lxDirNo(de); no != 0 { // beschädigte Partition: nicht im Kreis laufen
+					r.mu.Lock()
+					again := r.seen[no]
+					r.seen[no] = true
+					r.mu.Unlock()
+					if again {
+						continue
+					}
+				}
 				if !mediaSkipDir(r.d.root, dir, de.Name(), r.wide) {
 					subs = append(subs, full)
 				}

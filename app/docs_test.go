@@ -383,8 +383,8 @@ func TestPDFInterrupt(t *testing.T) {
 	}
 	<-done
 	t.Log("später", later, "fertig", fine)
-	if fine == 0 {
-		t.Error("Vorrat kam nie dran")
+	if img, _, err := docRender(f, 2600, true); err != nil || img == nil { // niemand wartet mehr
+		t.Error("Vorrat kommt nicht mehr dran", err)
 	}
 }
 

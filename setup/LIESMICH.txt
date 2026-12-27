@@ -112,6 +112,9 @@ SPEZIALFUNKTIONEN
     im Hintergrund vor, mit niedriger Priorität.
   • Ansicht „Kurz (nur Namen)“: Unten bringt „Alle Spalten zeigen“ Typ,
     Größe, Datum und Zeit zurück.
+  • Sortieren, wenn auf einem Laufwerk alles markiert ist: Die Ordner des
+    Betriebssystems (Windows oder Linux) bleiben außen vor. Einzeln
+    markiert kommen sie mit.
   • Vorschau-Speicher: Fertige Vorschaubilder bleiben auf der Platte, bis
     1 GB, von Wechselmedien bis 100 MB und nur, solange sie stecken.
     Leeren oder ausschalten: Medusa-Menü (F2), „Vorschau-Speicher“.

@@ -892,7 +892,7 @@ func (a *app) drawFoot(i int) {
 		}
 	}
 	if n > 0 {
-		a.ghost(x0+1, h-2, fit(fmt.Sprintf(" %s Bytes in %d markierten Einträgen", thousands(sum), n), w-2), colMark)
+		a.ghost(x0+1, h-2, fit(fmt.Sprintf(" %s in %d markierten Einträgen", human(sum), n), w-2), colMark)
 	} else if e := p.current(); e != nil {
 		t := ""
 		if !e.mtime.IsZero() {

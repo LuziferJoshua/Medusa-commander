@@ -219,6 +219,8 @@ type sortFound struct {
 	over     int // überschreibt die vorhandene
 	undated  int
 	other    int // unbekannte Art, bleibt liegen
+	sysDirs  int // Ordner des Betriebssystems, ausgelassen
+	sysName  []string
 	system   int // Systemdateien
 	small    int
 	sets     int // Images aus mehreren Dateien, virtuelle Rechner
@@ -602,6 +604,7 @@ func (f *sortFound) text() string {
 		{f.undated, "ohne Datum kommen in „" + sortNoDate + "“"}, {f.small, "kleine Bilder, Videos und Audios kommen in eigene Ordner"},
 		{f.sets, "Images und virtuelle Rechner aus mehreren Dateien bekommen je einen eigenen Ordner"},
 		{f.other, "unbekannter Art (bleiben liegen)"}, {f.system, "Systemdateien ausgelassen (bleiben liegen)"},
+		{f.sysDirs, "Ordner des Betriebssystems ausgelassen (" + strings.Join(f.sysName, ", ") + "). Soll einer davon doch mit, bitte allein markieren"},
 		{f.kept, "Programm-, Projekt- und DVD-Ordner bleiben ganz (" + strings.Join(f.keptName, ", ") + ")"},
 		{len(f.problems), "Ordner oder Dateien waren nicht lesbar"}} {
 		if x.n > 0 {
@@ -612,6 +615,29 @@ func (f *sortFound) text() string {
 		t = "\n" + t
 	}
 	return t
+}
+
+// splitSystem: Wer auf einem Laufwerk alles markiert, will seine Dateien ordnen und nicht die
+// des Betriebssystems. Sind nur dessen Ordner markiert, ist es Absicht.
+func splitSystem(all []source) (own, sys []source) {
+	for _, s := range all {
+		path := filepath.Clean(s.path)
+		up, name := filepath.Split(path)
+		if up = filepath.Clean(up); up != path && isDriveRoot(up) && mediaSkipDir(up, up, name, true) {
+			if in, err := rdLstat(path); err == nil && (in.IsDir() || in.Mode()&fs.ModeSymlink != 0) {
+				sys = append(sys, s)
+				continue
+			}
+		}
+		own = append(own, s)
+	}
+	if !slices.ContainsFunc(own, func(s source) bool {
+		in, err := rdStat(s.path)
+		return err == nil && in.IsDir()
+	}) {
+		return all, nil
+	}
+	return own, sys
 }
 
 // plan liest die Quellen und bestimmt für jede Datei ihren Platz.
@@ -703,7 +729,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		ctx := sortCtx{mtime: in.ModTime(), base: name}
 		if n++; time.Since(last) > 200*time.Millisecond {
 			last = time.Now()
-			show(fmt.Sprintf("%s Dateien", thousands(int64(n))))
+			show(fmt.Sprintf("%s Dateien  –  %s", thousands(int64(n)), tail(filepath.Dir(path), 42)))
 		}
 		rel := relOf(root, path)
 		if ctx.kind = kind; kind == "" {
@@ -811,7 +837,14 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			}
 		}
 	}
-	for _, s := range j.src {
+	src, sys := splitSystem(j.src)
+	for _, s := range sys {
+		p.skip(s.path, -1, -1, stSys)
+		if found.sysDirs++; len(found.sysName) < 4 {
+			found.sysName = append(found.sysName, filepath.Base(s.path))
+		}
+	}
+	for _, s := range src {
 		root := filepath.Clean(s.path)
 		wide := filepath.Dir(root) == root || lxIsRoot(root)
 		base := root // so nennt rdWalk die Wurzel
