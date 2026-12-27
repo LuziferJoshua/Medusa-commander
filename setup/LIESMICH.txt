@@ -81,7 +81,8 @@ SPEZIALFUNKTIONEN
     (VDI, VMDK, VHD, VHDX, QCOW2, OVA ...) in „Virtuelle Rechner“.
     Zusammengehörige Dateien bleiben in einem eigenen Ordner zusammen.
   • Im Leerlauf dürfen Festplatten schlafen: Medusa fragt sie nicht mehr
-    regelmäßig ab.
+    regelmäßig ab. SMART liest sie einmal beim Start und bei einer neuen
+    Platte nur von dieser. Frische Werte gibt es nach einem Neustart.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

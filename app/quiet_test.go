@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -166,5 +167,51 @@ func TestQuietUnreadable(t *testing.T) {
 	a.indexScan(d)
 	if idxDue(d) || idxHave(d) == nil {
 		t.Error("lesbar, aber keine Liste")
+	}
+}
+
+// SMART: jede Platte nur einmal fragen, eine neu angesteckte für sich allein.
+func TestQuietHealth(t *testing.T) {
+	var m healthMemo
+	var mu sync.Mutex
+	asked := map[string]int{}
+	state := healthGood
+	now := time.Now()
+	get := func(disk string, after time.Duration) (int, string) {
+		return m.get(disk, now.Add(after), func() (int, string) {
+			mu.Lock()
+			defer mu.Unlock()
+			asked[disk]++
+			return state, "Notiz " + disk
+		})
+	}
+	var wg sync.WaitGroup
+	for range 20 { // mehrere Partitionen, mehrere Threads
+		for _, d := range []string{"a", "b"} {
+			wg.Go(func() {
+				if h, n := get(d, 0); h != healthGood || n != "Notiz "+d {
+					t.Error(d, h, n)
+				}
+			})
+		}
+	}
+	wg.Wait()
+	get("a", 24*time.Hour)
+	get("c", 24*time.Hour) // angesteckt
+	if asked["a"] != 1 || asked["b"] != 1 || asked["c"] != 1 {
+		t.Error(asked)
+	}
+	state = healthUnknown // läuft noch an und antwortet nicht
+	get("d", 0)
+	state = healthGood
+	if h, _ := get("d", 5*time.Second); h != healthGood || asked["d"] != 2 {
+		t.Error("nicht noch einmal gefragt", h, asked)
+	}
+	state = healthUnknown // kennt kein SMART
+	get("e", 0)
+	get("e", time.Hour)
+	get("e", 2*time.Hour)
+	if asked["e"] != 1 {
+		t.Error("immer wieder gefragt", asked)
 	}
 }

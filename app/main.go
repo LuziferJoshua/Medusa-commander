@@ -1659,6 +1659,7 @@ func (a *app) showDisk() {
 		if d.healthNote != "" {
 			t += "\n" + d.healthNote
 		}
+		t += "\nGelesen beim Programmstart oder beim Anstecken, damit die Platte Ruhe hat."
 	}
 	a.message("Laufwerk", t)
 }

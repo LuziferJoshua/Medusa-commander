@@ -417,6 +417,15 @@ func dosDevice(root string) string {
 	return windows.UTF16ToString(buf[:])
 }
 
+// physDevice: das Gerät hinter der Plattennummer, zum Beispiel \Device\Harddisk3\DR7.
+// Nach jedem Anstecken heißt es anders.
+func physDevice(number int) string {
+	p, _ := windows.UTF16PtrFromString(fmt.Sprintf("PhysicalDrive%d", number))
+	var buf [512]uint16
+	windows.QueryDosDevice(p, &buf[0], uint32(len(buf)))
+	return fmt.Sprint(number, windows.UTF16ToString(buf[:]))
+}
+
 func inspectDisk(path string) diskInfo {
 	d := diskInfo{number: -1}
 	vol := filepath.VolumeName(path)
@@ -478,7 +487,7 @@ func inspectDisk(path string) diskInfo {
 	if !d.rotating && ((d.bus != "NVMe" && d.bytes >= 3<<40) || modelIsHDD(d.model)) {
 		d.rotating = true // große Platte oder HDD-Modellname: mechanisch (Seek-Penalty unzuverlässig)
 	}
-	d.health, d.healthNote = readHealth(d.number, d.bus)
+	d.health, d.healthNote = diskHealth.get(physDevice(d.number)+"|"+d.model, time.Now(), func() (int, string) { return readHealth(d.number, d.bus) })
 	return d
 }
 

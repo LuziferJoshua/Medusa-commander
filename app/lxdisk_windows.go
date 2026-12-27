@@ -175,11 +175,9 @@ func (h lxRaw) ReadAt(p []byte, off int64) (int, error) {
 // keine Platte merkt etwas davon. Nach jedem Anstecken heißt das Gerät dahinter anders.
 func lxDevices() string {
 	var b strings.Builder
-	var to [512]uint16
 	for i := range 32 {
-		p, _ := windows.UTF16PtrFromString(fmt.Sprintf("PhysicalDrive%d", i))
-		if n, err := windows.QueryDosDevice(p, &to[0], uint32(len(to))); err == nil && n > 0 {
-			fmt.Fprintf(&b, "%d=%s;", i, windows.UTF16ToString(to[:]))
+		if d := physDevice(i); strings.Contains(d, `\`) {
+			b.WriteString(d + ";")
 		}
 	}
 	b.WriteString(".")

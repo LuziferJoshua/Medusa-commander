@@ -75,3 +75,42 @@ func (p *phoneLook) want(now time.Time, nodes []usbNode, shown int) bool {
 	}
 	return phone || len(nodes) == 0 || shown > 0 || now.Sub(p.at) < phoneNew
 }
+
+// healthMemo: der Gesundheitszustand jeder Platte (SMART). Gefragt wird sie einmal, beim
+// Programmstart oder wenn sie neu dazukommt, egal wie viele Partitionen sie hat. Die Werte
+// liegen auf der Platte selbst, manche Modelle klacken und piepsen bei jeder Abfrage.
+type healthMemo struct {
+	mu sync.Mutex
+	m  map[string]*healthKnown
+}
+
+type healthKnown struct {
+	mu     sync.Mutex // zwei Fragen zur selben Zeit: Die zweite wartet auf die Antwort
+	asked  time.Time  // erste Abfrage
+	health int
+	note   string
+}
+
+var diskHealth healthMemo
+
+func (m *healthMemo) get(disk string, now time.Time, ask func() (int, string)) (int, string) {
+	m.mu.Lock()
+	k := m.m[disk]
+	if k == nil {
+		if m.m == nil {
+			m.m = map[string]*healthKnown{}
+		}
+		k = &healthKnown{health: healthUnknown}
+		m.m[disk] = k
+	}
+	m.mu.Unlock()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.asked.IsZero() || k.health == healthUnknown && now.Sub(k.asked) < plugReady { // läuft vielleicht noch an
+		if k.asked.IsZero() {
+			k.asked = now
+		}
+		k.health, k.note = ask()
+	}
+	return k.health, k.note
+}
