@@ -104,14 +104,14 @@ func TestDialogHelpAll(t *testing.T) {
 						}
 						used[name] = true
 					}
-				case "input", "inputOpt", "inputSecret":
+				case "input", "inputOpt", "inputSecret", "inputNote":
 					if l := firstText(c.Args[1]); l != "" && len(files) > 0 && f != "screen.go" {
 						nInput++
 						if inputHelp(l) == "" {
 							t.Errorf("%v: Eingabe ohne Erklärung: %q", at, l)
 						}
 					}
-				case "list":
+				case "list", "listLive":
 					nList++
 					if title != "" && title != "Medusa" && listHelp(title, "x") == "" {
 						t.Errorf("%v: Liste ohne Erklärung: %q", at, title)

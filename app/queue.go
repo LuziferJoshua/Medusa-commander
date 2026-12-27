@@ -25,9 +25,10 @@ type task struct {
 	src         []source
 	j           *job // gesetzt, sobald der Auftrag läuft
 	done        bool
-	costKey     string // Quelle und Ziel, für die Schätzung beim nächsten Mal
-	avg         pace   // wirkliches Tempo
-	sizes       avgWin // Durchschnittsgröße der letzten 30 s
+	costKey     string    // Quelle und Ziel, für die Schätzung beim nächsten Mal
+	avg         pace      // wirkliches Tempo
+	group       *fixGroup // aus der Liste „Zu lange Namen“
+	sizes       avgWin    // Durchschnittsgröße der letzten 30 s
 }
 
 func (a *app) enqueue(t *task) {
@@ -119,6 +120,7 @@ func (a *app) runQueue() {
 		ch.apply()
 		rep := buildReport(j, t.skipped, t.label)
 		logCopy(rep)
+		rep.task = t
 		a.jobsMu.Lock()
 		t.done = true
 		out := a.jobs[:0]
@@ -131,8 +133,20 @@ func (a *app) runQueue() {
 		if c, ok := j.cost(); ok && t.costKey != "" {
 			rep.costKey, rep.cost = t.costKey, c
 		}
-		a.jobReports = append(a.jobReports, rep)
 		last := len(out) == 0
+		show := true
+		if g := t.group; g != nil {
+			g.pending--
+			if !rep.bad && !j.cancelled.Load() { // eine Meldung für alle zusammen
+				g.files++
+				g.bytes += t.plan.bytes
+				rep, show = g.report()
+			}
+			last = last && g.closed
+		}
+		if show {
+			a.jobReports = append(a.jobReports, rep)
+		}
 		a.jobsMu.Unlock()
 		if last { // erst nach dem letzten wartenden Auftrag
 			snakeSound(j.cancelled.Load())

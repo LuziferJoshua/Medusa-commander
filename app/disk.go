@@ -239,6 +239,7 @@ type config struct {
 	Work         []string // zuletzt bearbeitete Arbeitsverzeichnisse (max. 10)
 	TreeL, TreeR bool
 	CPUMax       int    // Handy-Kopien bremsen ab dieser CPU-Last, 0 = nie
+	DelMode      int    // Löschen: delAskBin, delAskWipe oder delWindows
 	NoDefAsk     bool   // vor Handy-Kopien nicht mehr vor Defender warnen
 	DefenderSeen string // Ergebnis der letzten Defender-Prüfung beim Start
 	Defender     bool   // Defender-Echtzeitprüfung während des Kopierens aussetzen

@@ -82,6 +82,7 @@ type job struct {
 	restNo   int
 	events   []string
 	errs     []string
+	badNames []fileItem // Name geht am Ziel nicht
 	slots    [maxWorkers]*slot
 	nextFile int
 	nextTime time.Time // Tempolimit
@@ -359,6 +360,11 @@ func (j *job) worker(id int) {
 		default:
 			j.done.Add(f.size - s.done.Load()) // Fortschritt trotzdem weiterführen
 			j.fail(f.src, err)
+			if errors.Is(err, errBadName) {
+				j.mu.Lock()
+				j.badNames = append(j.badNames, *f)
+				j.mu.Unlock()
+			}
 			// Eine einzelne verschwundene Datei (z. B. eine temporäre) wird nur
 			// gemeldet; verschwinden mehrere, räumt wohl der Virenschutz auf.
 			if isDiskFull(err) || errors.Is(err, errSourceGone) && j.gone.Add(1) >= maxGone {
@@ -482,11 +488,17 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	}
 	defer r.close()
 
+	if !nameFits(f.dst) {
+		return badName(f)
+	}
 	tmp := addName(f.dst, tmpSuffix)
 	j.wr.begin()
 	w, err := openWrite(tmp, f.size, direct)
 	j.wr.end(0)
 	if err != nil {
+		if isNameErr(err) {
+			return badName(f)
+		}
 		return err
 	}
 	committed := false
@@ -551,6 +563,9 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	err = replaceFile(tmp, f.dst)
 	j.wr.end(0)
 	if err != nil {
+		if isNameErr(err) { // der vorübergehende Name ging, der richtige nicht
+			return badName(f)
+		}
 		return err
 	}
 	committed = true

@@ -646,6 +646,8 @@ type jobReport struct {
 	hasLog      bool
 	costKey     string
 	cost        copyCost
+	task        *task
+	badNames    []fileItem
 }
 
 func buildReport(j *job, skipped int, label string) jobReport {
@@ -684,10 +686,13 @@ func buildReport(j *job, skipped int, label string) jobReport {
 	if len(j.errs) > 0 {
 		t += fmt.Sprintf("\n\n%d FEHLER, zum Beispiel:\n", len(j.errs)) + strings.Join(j.errs[:min(4, len(j.errs))], "\n")
 	}
-	if j.cancelled.Load() || len(j.errs) > 0 {
+	if j.cancelled.Load() || len(j.errs) > len(j.badNames) {
 		t += "\n\nEinfach denselben Auftrag nochmal starten: Fertige Dateien werden übersprungen."
 	}
-	return jobReport{title: title, text: t, bad: bad, log: log, hasLog: len(j.errs)+len(j.plan.problems)+len(j.events) > 0}
+	if n := len(j.badNames); n > 0 {
+		t += fmt.Sprintf("\n\nZu lange Namen: %d. Gleich kommt die Liste, dort kannst du sie umbenennen.", n)
+	}
+	return jobReport{title: title, text: t, bad: bad, log: log, hasLog: len(j.errs)+len(j.plan.problems)+len(j.events) > 0, badNames: j.badNames}
 }
 
 func (a *app) showReport(r jobReport) {

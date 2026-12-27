@@ -15,10 +15,10 @@ func TestLongNames(t *testing.T) {
 	if runtime.GOOS == "windows" { // unter Wine zählt das Linux-Dateisystem Bytes
 		c = "y"
 	}
-	long := cutName(strings.Repeat(c, maxName), maxName-5)
+	long := cutName(strings.Repeat(c, maxName), maxName-5, nameLen)
 	names := []string{long + "1.mp4", long + "2.mp4", "kurz.txt"}
 	for i := range names[:2] {
-		names[i] = cutName(long, maxName-6) + names[i][len(long):]
+		names[i] = cutName(long, maxName-6, nameLen) + names[i][len(long):]
 	}
 	for _, n := range names {
 		if err := os.WriteFile(filepath.Join(src, n), []byte(n), 0o644); err != nil {

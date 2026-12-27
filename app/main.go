@@ -249,6 +249,9 @@ func Run(s tcl.Screen) {
 				a.cfg.save()
 			}
 			a.showReport(r)
+			if len(r.badNames) > 0 {
+				a.fixNames(r.task, r.badNames)
+			}
 			a.reload() // Zielpanel zeigt die kopierten Dateien sofort
 			needDraw = true
 		}
@@ -1207,12 +1210,21 @@ func (a *app) remove() {
 	if len(es) > 1 {
 		what = fmt.Sprintf("%d Einträge", len(es))
 	}
-	if a.choose("Löschen", what+" in den Papierkorb verschieben?", true, "Löschen", "Abbrechen") != 0 {
-		return
-	}
 	var paths []string
+	var size int64
 	for _, e := range es {
 		paths = append(paths, p.full(e))
+		if !e.dir {
+			size += e.size
+		}
+	}
+	wipe, ok := a.askDelete(what, paths, size)
+	if !ok {
+		return
+	}
+	del := recycle
+	if wipe {
+		del = wipeAll
 	}
 	a.recordWork(p.path)
 	err := a.busy("Lösche ...", func(stop func() bool, show func(string)) error {
@@ -1221,7 +1233,7 @@ func (a *app) remove() {
 			return errCancelled
 		}
 		show(what)
-		gone, err := deleteChecked(paths, recycle)
+		gone, err := deleteChecked(paths, del)
 		idxPatchMu.Unlock()
 		indexGone(gone)
 		return err
@@ -1574,6 +1586,7 @@ func (a *app) medusaItems() []item {
 			doneSound(nil, 0) // gleich zum Anhören
 		}},
 		{"Kopieren: " + map[bool]string{true: "Automatik (ohne Nachfrage)", false: "Nachfragen (Fenster erscheint)"}[a.cfg.AutoCopy] + " – umschalten", "", func() { a.cfg.AutoCopy = !a.cfg.AutoCopy; a.cfg.save() }},
+		{"Beim Löschen: " + delModeText(a.cfg.DelMode) + " – umschalten", "", func() { a.cfg.DelMode = (a.cfg.DelMode + 1) % delModes; a.cfg.save() }},
 		{"Hintergrund: " + a.bgText() + " – umschalten", "", a.cycleBg},
 		{"Vorschau für Audiodateien: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoAudioPrev] + " – umschalten", "", func() { a.cfg.NoAudioPrev = !a.cfg.NoAudioPrev; a.cfg.save() }},
 		{"Videovorschau mit Ton: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoVideoSound] + " – umschalten", "", a.toggleSound},

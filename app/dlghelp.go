@@ -24,11 +24,13 @@ var btnHelps = map[string]string{
 
 	"Medusa Commander|Ja":           "Beendet das Programm ganz, auch unten im Infobereich.\n⚠ Laufende und wartende Aufträge werden abgebrochen. Beim nächsten Start desselben Auftrags macht Medusa dort weiter.",
 	"Medusa Commander|Nein":         "Medusa bleibt offen, alles läuft weiter.",
-	"Löschen|Löschen":               "Verschiebt das Markierte in den Papierkorb, bei Ordnern mit allem darin.\n⚠ Auf USB-Sticks, Speicherkarten und Netzlaufwerken gibt es keinen Papierkorb. Dort ist es endgültig weg.",
+	"Löschen|In den Papierkorb":     "Verschiebt das Markierte in den Papierkorb, bei Ordnern mit allem darin. Von dort lässt es sich zurückholen. Der Platz wird erst frei, wenn du den Papierkorb leerst.",
+	"Löschen|Direkt löschen":        "Löscht sofort, bei Ordnern mit allem darin. Der Platz ist gleich frei.\n⚠ Zurückholen geht dann nicht mehr.",
 	"Abbrechen|Abbrechen":           "Bricht den Auftrag ab. Fertig kopierte Dateien bleiben am Ziel, die angefangene wird entfernt.",
 	"Abbrechen|Weiterlaufen":        "Der Auftrag läuft weiter.",
 	"Ganzes Medium kopieren|OK":     "Schließt den Hinweis, kopiert wird noch nichts.",
 	"Jetzt kopieren":                "Kopiert den ganzen Speicher in den Ordner der anderen Spalte.",
+	"Alle kürzen":                   "Schneidet bei jeder Datei nur so viel ab wie nötig. Entsteht zweimal derselbe Name, kommt eine Nummer dazu.\n⚠ Auch die Originale heißen danach anders. Medusa merkt sich die alten Namen nicht.",
 	"Umbenennen":                    "Gibt allen Dateien die gezeigten Namen.\n⚠ Medusa merkt sich die alten Namen nicht. Rückgängig machen geht nicht.",
 	"Wiederholen":                   "Holt nur die Dateien nach, die noch fehlen.",
 	"Beenden":                       "Belässt es dabei. Welche Dateien fehlen, steht in der Liste am Ziel.",
@@ -148,6 +150,7 @@ var listHelps = map[string]string{
 	"Gruppe":           "Doppelklick: Diese Datei bleibt, die anderen der Gruppe merkt Medusa zum Löschen vor. Entf überspringt die Gruppe. Gelöscht wird erst am Ende nach einer Rückfrage.\n⚠ Vorsicht bei Sicherungen: Liegt eine der Dateien in deiner Sicherung, soll sie dort doppelt sein.",
 	"Warteschlange":    "Doppelklick zeigt den Auftrag mit Fortschritt. Entf bricht ihn ab oder nimmt ihn aus der Liste.",
 	"Netzwerk":         "Doppelklick öffnet diesen Computer oder gemerkten Ordner. ★ = schon einmal geöffnet, mit Entf vergessen.",
+	"Zu lange Namen":   "Doppelklick öffnet das Feld für den neuen Namen. In der Klammer steht, wie viele Zeichen weg müssen. Danach wird die Datei sofort kopiert und verschwindet aus der Liste.\n⚠ Auch das Original bekommt den neuen Namen. Mit Esc bleibt alles, wie es ist, die übrigen Dateien fehlen dann am Ziel.",
 	"Durchnummerieren": "In dieser Reihenfolge bekommen die Dateien ihre Nummern.",
 }
 

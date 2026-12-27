@@ -355,15 +355,20 @@ func (a *app) hintBar(x, y int, enterLabel string) (ez [2]int, sz [2]int) {
 }
 
 func (a *app) inputOpt(title, label, value string, allowEmpty bool) (string, bool) {
-	return a.inputLine(title, label, value, allowEmpty, false)
+	return a.inputLine(title, label, value, allowEmpty, false, nil)
+}
+
+// inputNote: wie input, darunter steht zu jeder Eingabe eine Bemerkung.
+func (a *app) inputNote(title, label, value string, note func(string) string) (string, bool) {
+	return a.inputLine(title, label, value, false, false, note)
 }
 
 // inputSecret: wie input, zeigt aber nur Punkte (Kennwörter).
 func (a *app) inputSecret(title, label string) (string, bool) {
-	return a.inputLine(title, label, "", true, true)
+	return a.inputLine(title, label, "", true, true, nil)
 }
 
-func (a *app) inputLine(title, label, value string, allowEmpty, secret bool) (string, bool) {
+func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, note func(string) string) (string, bool) {
 	e := lineEdit{}
 	e.set(value)
 	e.fresh = true
@@ -378,6 +383,9 @@ func (a *app) inputLine(title, label, value string, allowEmpty, secret bool) (st
 			s, c = dots.view(w)
 		}
 		a.solid(x, y+2, s, colDir, colField)
+		if note != nil {
+			a.solid(x, y+3, fit(note(strings.TrimSpace(string(e.r))), w), colTitle, colDlg)
+		}
 		a.s.ShowCursor(x+c, y+2)
 		ez, sz := a.hintBar(x, y+4, "weiter")
 		a.tip(x, y+1, w, inputHelp(label))

@@ -68,6 +68,7 @@ func allocAligned(n int) ([]byte, error) { return make([]byte, n), nil }
 func freeAligned([]byte)                 {}
 func replaceFile(a, b string) error      { return os.Rename(a, b) }
 func copyAttributes(a, b string)         {}
+func isNameErr(err error) bool           { return errors.Is(err, syscall.ENAMETOOLONG) }
 func isDiskFull(err error) bool          { return errors.Is(err, syscall.ENOSPC) }
 func listDrives() []driveInfo {
 	f, t := freeSpace("/")

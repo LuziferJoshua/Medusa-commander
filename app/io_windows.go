@@ -192,6 +192,11 @@ func copyAttributes(from, to string) {
 	}
 }
 
+// isNameErr: Das Laufwerk nimmt diesen Namen nicht an (zu lang oder unerlaubte Zeichen).
+func isNameErr(err error) bool {
+	return errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(err, windows.ERROR_BUFFER_OVERFLOW)
+}
+
 func isDiskFull(err error) bool {
 	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
 }
@@ -354,7 +359,7 @@ func recycle(paths []string) error {
 			return err
 		}
 		if len(u) > 260 {
-			return fmt.Errorf("Pfad zu lang für den Papierkorb: %s", p)
+			return fmt.Errorf("Pfad zu lang für den Papierkorb, hier geht nur „Direkt löschen“: %s", p)
 		}
 		list = append(list, u...)
 	}

@@ -21,26 +21,29 @@ func nameLen(s string) int {
 	return len(s)
 }
 
+func byteLen(s string) int { return len(s) }
+
 // cutName kürzt hinten auf höchstens n, ohne Zeichen zu zerreißen.
-func cutName(s string, n int) string {
-	for s != "" && nameLen(s) > n {
+func cutName(s string, n int, size func(string) int) string {
+	for s != "" && size(s) > n {
 		_, k := utf8.DecodeLastRuneInString(s)
 		s = s[:len(s)-k]
 	}
 	return s
 }
 
-// addName hängt suffix an den Dateinamen. Wird er dadurch zu lang, wird vorn
-// gekürzt und eine Kennung eingesetzt, damit zwei lange Namen verschieden bleiben.
+// addName hängt suffix an den Dateinamen. Wird er dadurch zu lang, wird er vorher
+// gekürzt und bekommt eine Kennung, damit zwei lange Namen verschieden bleiben. Gezählt
+// werden Bytes: So passt der Name auch auf ein Netzlaufwerk mit Linux.
 func addName(path, suffix string) string {
 	dir, name := filepath.Split(path)
-	if nameLen(name+suffix) <= maxName {
+	if len(name+suffix) <= maxName {
 		return path + suffix
 	}
 	h := fnv.New64a()
 	h.Write([]byte(name))
 	suffix = fmt.Sprintf("~%016x%s", h.Sum64(), suffix)
-	return dir + cutName(name, maxName-nameLen(suffix)) + suffix
+	return dir + cutName(name, maxName-len(suffix), byteLen) + suffix
 }
 
 // numbered macht aus „Name.ext“ „Name (2).ext“ und kürzt dafür den Namen, wenn nötig.
@@ -50,5 +53,5 @@ func numbered(name string, n int) string {
 		x = ""
 	}
 	tail := fmt.Sprintf(" (%d)%s", n, x)
-	return cutName(strings.TrimSuffix(name, x), maxName-nameLen(tail)) + tail
+	return cutName(strings.TrimSuffix(name, x), maxName-nameLen(tail), nameLen) + tail
 }

@@ -47,7 +47,7 @@ BEDIENUNG (wie Norton Commander)
   Enter/Doppelk. Ordner öffnen           F5 ....... Kopieren
   .. / Rücktaste eine Ebene hoch         F6 ....... Umbenennen/Verschieben
   Einfg/Leer ... markieren               F7 ....... Neuer Ordner
-  F2 ........... Medusa-Menü             F8 ....... Löschen (Papierkorb)
+  F2 ........... Medusa-Menü             F8 ....... Löschen (Papierkorb/direkt)
   F9 ........... Menüleiste              F10 ...... Beenden
 
 SPEZIALFUNKTIONEN
