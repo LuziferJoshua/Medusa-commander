@@ -46,6 +46,7 @@ func (a *app) watchDrives() {
 				continue
 			}
 			seen[d.root] = true
+			idxRetry(d.root)
 			changed = true // neues Laufwerk/Gerät -> Computer-Ansicht auffrischen
 			if lxIs(d.root) || d.kind == "CD/DVD" || d.kind == "Netz" || d.kind == "?" || d.kind == "MTP" || d.kind == "ADB" || d.kind == "APPLE" {
 				a.maybeArchivePrompt(d) // Handy/Tablet: evtl. „Archiv aktualisieren?" anbieten

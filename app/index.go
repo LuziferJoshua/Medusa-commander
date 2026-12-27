@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/gob"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -176,6 +175,23 @@ func indexDrivesNow() []driveInfo {
 	return out
 }
 
+// idxDue: Soll das Laufwerk jetzt von selbst durchsucht werden? Eines, das sich nicht
+// lesen ließ (fremde Partition, kaputt), erst nach Stunden wieder, sonst liefe die
+// Platte dafür jede Minute an.
+func idxDue(d driveInfo) bool {
+	idxMu.Lock()
+	force := idxForce[idxKey(d.root)]
+	bad, failed := idxFailed[idxKey(d.root)]
+	idxMu.Unlock()
+	if force {
+		return true
+	}
+	if cur := idxHave(d); cur != nil {
+		return idxOld(d, cur.When, 30*time.Minute, 3*time.Hour)
+	}
+	return !failed || bad.what != idxWhat(d) || time.Since(bad.at) > 3*time.Hour
+}
+
 // startIndexer läuft einmal je Programmstart im Hintergrund.
 func (a *app) startIndexer() {
 	idxOff.Store(a.cfg.NoIndex)
@@ -192,10 +208,7 @@ func (a *app) startIndexer() {
 		for {
 			if !idxOff.Load() {
 				for _, d := range indexDrivesNow() {
-					idxMu.Lock()
-					force := idxForce[idxKey(d.root)]
-					idxMu.Unlock()
-					if cur := idxHave(d); cur == nil || force || idxOld(d, cur.When, 30*time.Minute, 3*time.Hour) {
+					if idxDue(d) {
 						a.indexScan(d)
 					}
 					if idxOff.Load() {
@@ -234,7 +247,7 @@ var idxMedias sync.Map // Laufwerk → „HDD“, „SSD“ …
 // idxMedia: Was für eine Platte das ist, ändert sich nicht. Jede Minute nach ihrem
 // Zustand zu fragen, würde sie wecken.
 func idxMedia(d driveInfo) string {
-	key := fmt.Sprint(d.root, "|", d.label, "|", d.total)
+	key := d.root + idxWhat(d)
 	if m, ok := idxMedias.Load(key); ok {
 		return m.(string)
 	}
@@ -298,6 +311,7 @@ func (a *app) indexSetOff(off bool) {
 		idxDrives = map[string]*driveIdx{}
 		idxForce = map[string]bool{}
 		idxRuns = map[string]*idxRun{}
+		idxFailed = map[string]idxFail{}
 		idxScans, idxLate = 0, nil
 		idxMu.Unlock()
 		os.RemoveAll(idxDir())

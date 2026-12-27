@@ -126,6 +126,24 @@ func (r *idxRun) all(stop func() bool) {
 // idxRuns: angefangene Suchen je Laufwerk (idxMu).
 var idxRuns = map[string]*idxRun{}
 
+// idxFailed: Laufwerke, deren letzte Suche nicht ging (idxMu).
+var idxFailed = map[string]idxFail{}
+
+type idxFail struct {
+	what string
+	at   time.Time
+}
+
+// idxWhat: woran zu merken ist, dass hinter dem Buchstaben etwas anderes steckt.
+func idxWhat(d driveInfo) string { return fmt.Sprint("|", d.label, "|", d.total) }
+
+// idxRetry: frisch angesteckt, also auch ein Laufwerk, das sich nicht lesen ließ, neu versuchen.
+func idxRetry(root string) {
+	idxMu.Lock()
+	delete(idxFailed, idxKey(root))
+	idxMu.Unlock()
+}
+
 func idxRunFor(d driveInfo) *idxRun {
 	idxMu.Lock()
 	defer idxMu.Unlock()
@@ -157,6 +175,9 @@ func (r *idxRun) store() {
 		if r.err == nil && gone == nil && !idxOff.Load() && mine {
 			di = &driveIdx{Root: r.d.root, Label: r.d.label, Total: r.d.total, When: time.Now(), Files: r.files, Kinds: idxRules}
 			idxDrives[key] = di
+			delete(idxFailed, key)
+		} else if mine {
+			idxFailed[key] = idxFail{idxWhat(r.d), time.Now()}
 		}
 		idxMu.Unlock()
 		if mine {

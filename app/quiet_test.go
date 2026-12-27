@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -128,5 +130,41 @@ func TestQuietLinuxDisks(t *testing.T) {
 	}
 	if key = "0=a;1=b;."; look(true) != 1 {
 		t.Error("angesteckt")
+	}
+}
+
+// Ein unlesbares Laufwerk wurde früher jede Minute neu versucht.
+func TestQuietUnreadable(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "weg")
+	d := driveInfo{root: root, kind: "Fest", label: "(nicht formatiert)"}
+	a := &app{}
+	defer idxRetry(root)
+	if !idxDue(d) {
+		t.Fatal("neues Laufwerk nicht durchsucht")
+	}
+	a.indexScan(d)
+	if idxDue(d) {
+		t.Error("gleich noch einmal")
+	}
+	{
+		e := d
+		if e.label, e.total = "Daten", 5; !idxDue(e) {
+			t.Error("inzwischen formatiert")
+		}
+	}
+	if idxRetry(root); !idxDue(d) {
+		t.Error("neu angesteckt")
+	}
+	a.indexScan(d)
+	os.Mkdir(root, 0o755)
+	idxMu.Lock()
+	idxFailed[idxKey(root)] = idxFail{idxWhat(d), time.Now().Add(-4 * time.Hour)}
+	idxMu.Unlock()
+	if !idxDue(d) {
+		t.Error("nach Stunden nicht wieder versucht")
+	}
+	a.indexScan(d)
+	if idxDue(d) || idxHave(d) == nil {
+		t.Error("lesbar, aber keine Liste")
 	}
 }
