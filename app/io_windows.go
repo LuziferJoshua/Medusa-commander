@@ -472,6 +472,10 @@ func inspectDisk(path string) diskInfo {
 	if windows.DeviceIoControl(h, ioctlDeviceNumber, nil, 0, (*byte)(unsafe.Pointer(&dev)), 12, &n, nil) == nil && n >= 12 {
 		d.number = int(dev.number)
 	}
+	geo := make([]byte, 256)
+	if windows.DeviceIoControl(h, ioctlDiskGeometry, nil, 0, &geo[0], uint32(len(geo)), &n, nil) == nil && n >= 32 {
+		d.whole = *(*int64)(unsafe.Pointer(&geo[24]))
+	}
 	var q struct {
 		id, typ uint32
 		extra   [4]byte

@@ -89,7 +89,11 @@ func TestStartDirs(t *testing.T) {
 	stop()
 	cells := make([]tcl.Cell, 3000)
 	a.s.(*tcl.Grid).Snapshot(cells)
-	if cells[203].Ru != 'T' {
+	seen := ""
+	for _, c := range cells[2800:2900] {
+		seen += string(c.Ru)
+	}
+	if !strings.Contains(seen, "Test …") {
 		t.Error("kein Hinweis")
 	}
 }

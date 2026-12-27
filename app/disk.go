@@ -29,7 +29,8 @@ type diskInfo struct {
 	conn       string // genauer: USB 2.0, USB 3.0, eSATA?, "" = nicht bekannt
 	health     int    // -1 unbekannt, 0 gut, 1 Warnung, 2 kritisch
 	healthNote string
-	bytes      int64 // Gesamtgröße
+	bytes      int64 // Größe des Laufwerks, also der Partition
+	whole      int64 // Größe der ganzen Platte, auf der es liegt, 0 = unbekannt
 	ram        bool  // liegt im Arbeitsspeicher
 	seek       bool  // SATA, und Windows meldet: Die Platte nennt eine Drehzahl
 }

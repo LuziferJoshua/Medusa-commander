@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
+
+	"github.com/mattn/go-runewidth"
 )
 
 // Der Start wartet auf kein Laufwerk: Schläft eine Platte, läuft sie nebenher an, und
@@ -72,7 +74,9 @@ func (a *app) startNote(text string) (stop func()) {
 				return
 			case <-time.After(wait):
 			}
-			a.ghost(3, 2, fmt.Sprintf("%s (%s)   ", text, humanDur(time.Since(t0))), colMark)
+			s := fmt.Sprintf(" %s (%s) ", text, humanDur(time.Since(t0)))
+			w := min(runewidth.StringWidth(s), a.w-2) // eigene Rechnung: Der Rest ändert sich gerade
+			a.solid(a.w-w-1, a.h-2, runewidth.Truncate(s, w, "~"), colBlack, colMark)
 			a.s.Show()
 		}
 	}()

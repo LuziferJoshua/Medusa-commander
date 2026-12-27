@@ -109,7 +109,7 @@ func lxLook(quiet bool) []*lxPart {
 			lx.again = time.Time{}
 			go func() {
 				if lx.busy.TryLock() {
-					lxScan(lxDisks())
+					lxRescan()
 					lx.busy.Unlock()
 				}
 			}()
@@ -121,8 +121,14 @@ func lxLook(quiet bool) []*lxPart {
 // lxPlug sieht sofort nach und wartet darauf.
 func lxPlug() {
 	lx.busy.Lock()
-	lxScan(lxDisks())
+	lxRescan()
 	lx.busy.Unlock()
+}
+
+func lxRescan() { // lx.busy gehalten
+	lxScanAt.Store(time.Now().UnixNano())
+	defer lxScanAt.Store(0)
+	lxScan(lxDisks()) // schon das Öffnen einer schlafenden Platte dauert
 }
 
 func lxScan(disks []lxDisk) {

@@ -204,6 +204,7 @@ func Run(s tcl.Screen) {
 	CrashStep("Index")
 	a.startIndexer() // Laufwerke im Hintergrund vorab durchsuchen (abschaltbar)
 	go a.watchDeviceRefresh()
+	go a.watchLoading()
 	for _, arg := range os.Args[1:] {
 		if arg == "/defender" {
 			a.cfg.Defender = true // nach Neustart als Administrator
@@ -463,6 +464,7 @@ func (a *app) draw() {
 	s, _ := a.cmd.view(a.w - pw - 1)
 	a.ghost(pw, a.h-2, s, colDir)
 	a.drawQueueStrip()
+	a.drawLoading()
 	a.drawMtpSetup()
 	a.drawAdbPause()
 	a.drawKeys(fkeys)
@@ -504,6 +506,7 @@ func (a *app) drawKeys(names []string) {
 }
 
 func (a *app) reload() {
+	defer a.startNote("Medusa liest die Ordner neu …")()
 	a.drives = listDrives()
 	here := map[string]bool{}
 	for _, d := range a.drives {
@@ -595,7 +598,9 @@ func (a *app) enter(p *panel, path, focus string) {
 	if (adbIsPath(clean) || mtpIsPath(clean) || idevIsPath(clean)) && !deviceCached(clean) {
 		a.splash("Gerät wird geladen – bitte warten …")
 	}
+	ready := a.startNote("Liest " + tail(clean, 40) + " …")
 	err := p.load(clean, focus)
+	ready()
 	if err != nil && a.netRetry(clean) { // Netzwerkpfad: es fehlte nur die Anmeldung
 		err = p.load(clean, focus)
 	}

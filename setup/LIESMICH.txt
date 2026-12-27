@@ -111,6 +111,10 @@ SPEZIALFUNKTIONEN
     Leeren oder ausschalten: Medusa-Menü (F2), „Vorschau-Speicher“.
   • Schläft eine Platte, startet Medusa trotzdem gleich. Ordner von dort
     öffnet sie, sobald die Platte antwortet.
+  • Statuszeile „Lädt noch“ unten rechts: Sie zeigt, welche Laufwerke,
+    Linux-Partitionen oder ★-Ansichten noch nicht vollständig da sind.
+  • Unten in jedem Fenster: Größe und freier Platz der Partition, darunter
+    die ganze Platte.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

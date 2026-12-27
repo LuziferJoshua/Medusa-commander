@@ -845,7 +845,12 @@ func (a *app) drawPanel(i int) {
 	}
 	// Laufwerks-Info in der sonst leeren Trennlinie unten: Größe, freier Platz, Tempo.
 	if foot := a.driveFoot(p); foot != "" {
-		a.ghost(x0+2, h-3, " "+foot+" ", colText)
+		a.ghost(x0+2, h-3, " "+runewidth.Truncate(foot, w-6, "~")+" ", colText)
+		if !isDevicePath(p.path) {
+			if foot := diskFoot(p.disk); foot != "" {
+				a.ghost(x0+2, h-1, " "+runewidth.Truncate(foot, w-6, "~")+" ", colText)
+			}
+		}
 	}
 	// Scroll-Markierung am rechten Rand: Pfeile zeigen, dass oben bzw. unten
 	// noch mehr Einträge sind (sonst sieht man längere Listen leicht nicht).
@@ -893,13 +898,28 @@ func (a *app) driveFoot(p *panel) string {
 	if total <= 0 {
 		return ""
 	}
-	parts := []string{p.disk.media(), human(total), human(free) + " frei"}
+	name := strings.TrimRight(root, `\/`)
+	if x := lxOf(root); x != nil {
+		name = x.name
+	}
+	parts := []string{strings.TrimSpace("Partition "+name) + ": " + human(total), human(free) + " frei"}
+	if p.disk.whole == 0 || p.disk.ram { // dann fehlt die Zeile darunter, siehe diskFoot
+		parts = []string{p.disk.media(), human(total), human(free) + " frei"}
+	}
 	if r := a.footRate(root); r != "" {
 		parts = append(parts, r)
 	} else if pr, ok := a.cfg.Profiles[p.disk.key]; ok && pr.Rate > 0 {
 		parts = append(parts, "~"+human(int64(pr.Rate))+"/s")
 	}
 	return strings.Join(parts, " · ")
+}
+
+// diskFoot: die ganze Platte, auf der die Partition liegt, für den unteren Rahmen.
+func diskFoot(d diskInfo) string {
+	if d.whole == 0 || d.ram {
+		return ""
+	}
+	return strings.TrimRight("Ganze Platte: "+human(d.whole)+" · "+d.media()+" · "+d.model, " ·")
 }
 
 // footRate: läuft eine Kopie auf diesem Laufwerk, ihr erreichtes Tempo (Schreiben,
