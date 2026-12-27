@@ -50,6 +50,7 @@ type app struct {
 	hidden          bool                     // Ctrl+O
 	mouseX          int
 	mouseY          int
+	still           bool      // mit dem Rad geblättert oder gezoomt: keine Voransicht, bis sich die Maus bewegt
 	mouseAt         time.Time // wann der Zeiger zuletzt bewegt wurde
 	kbMode          bool      // zuletzt mit den Pfeiltasten geblättert: Voransicht folgt dem Cursor
 	keyAt           time.Time // wann zuletzt geblättert wurde
@@ -401,7 +402,7 @@ func (a *app) handleEvent(ev tcl.Event) bool {
 		x, y := e.Position()
 		moved := x != a.mouseX || y != a.mouseY
 		if moved {
-			a.mouseX, a.mouseY, a.mouseAt = x, y, time.Now()
+			a.mouseX, a.mouseY, a.mouseAt, a.still = x, y, time.Now(), false
 			a.kbMode = false // Maus bewegt: Voransicht folgt wieder der Maus
 			a.armHover()
 		}
@@ -1020,15 +1021,15 @@ func (a *app) mouse(m *tcl.EventMouse) {
 		k := a.indexAt(i, x, y)
 		return k, k >= 0
 	}
-	// Mausrad: über einem Bild/Video (oder bei fixierter Voransicht) die Größe
-	// der Voransicht ändern. Hoch = größer: liegt sie danach über der Maus, wird
+	// Mausrad: Ist gerade eine Voransicht zu sehen, ändert es deren Größe, sonst zoomt es
+	// die großen Symbole und blättert in den Listen. Hoch = größer: liegt sie danach über der Maus, wird
 	// sie fixiert. Runter = kleiner und Fixierung lösen.
 	media := func() bool {
 		q, e := a.entryAt(x, y)
 		if a.kbMode { // Voransicht folgt gerade dem Cursor
 			q, e = a.p[a.act], a.p[a.act].current()
 		}
-		return e != nil && !e.dir && !e.up && !isAudio(e.name) && a.previewOK(q.full(*e)) // ohne Voransicht blättert das Rad
+		return a.shown != "" && e != nil && !e.dir && !e.up && !isAudio(e.name) && a.shownOf == q.full(*e)
 	}
 	if cur&tcl.WheelUp != 0 {
 		if a.pinPath != "" || media() {
@@ -1036,7 +1037,7 @@ func (a *app) mouse(m *tcl.EventMouse) {
 			a.pinArm = true
 			return
 		}
-		p.cur = max(p.cur-p.wheel(), 0)
+		a.wheelIdle(i, x, y, -1, m.Modifiers()&tcl.ModCtrl != 0)
 		return
 	}
 	if cur&tcl.WheelDown != 0 {
@@ -1045,7 +1046,7 @@ func (a *app) mouse(m *tcl.EventMouse) {
 			a.pinPath, a.pinArm = "", false
 			return
 		}
-		p.cur = clamp(p.cur+p.wheel(), 0, max(len(p.entries)-1, 0))
+		a.wheelIdle(i, x, y, 1, m.Modifiers()&tcl.ModCtrl != 0)
 		return
 	}
 	// Nur echte Druck-FLANKEN behandeln: ein Klick = ein Ereignis.

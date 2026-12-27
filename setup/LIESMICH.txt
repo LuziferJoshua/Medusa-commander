@@ -99,6 +99,13 @@ SPEZIALFUNKTIONEN
     warmlaufen.
   • Einstellungen bleiben beim Drüberinstallieren erhalten. Passt eine
     Zeile in der alten Datei nicht, gilt nur für sie die Vorgabe.
+  • Voransicht auch für Dokumente: PDF, Word, Excel, PowerPoint (alt und
+    neu), OpenOffice/LibreOffice, RTF, CSV, HTML, E-Books (EPUB), E-Mails
+    (.eml) und Textdateien. Gezeigt wird die erste Seite. Außer bei PDF ist
+    die Anordnung vereinfacht.
+  • Große Symbole (Strg+P): Das Scrollrad macht sie größer oder kleiner,
+    Strg+Scrollrad blättert. Ist eine Voransicht offen, ändert das Rad
+    deren Größe.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

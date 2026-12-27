@@ -278,6 +278,7 @@ type config struct {
 	AutoCopy     bool               // Kopieren ohne Nachfrage-Fenster (Automatik)
 	Welcomed     bool               // Erststart-Begrüßung schon gezeigt
 	PreviewZoom  float64            // Größe der Bildvorschau (1 = normal)
+	TileZoom     int                // Größe der großen Symbole, 0 = normal, siehe tileSizes
 	Left         string
 	Work         []string // zuletzt bearbeitete Arbeitsverzeichnisse (max. 10)
 	TreeL, TreeR bool

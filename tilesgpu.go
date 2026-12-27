@@ -61,7 +61,11 @@ func (g *game) drawTiles(screen *ebiten.Image, gw, gh int) {
 			}
 		}
 	}
-	if len(g.tileTex) > 150 {
+	sum := 0
+	for _, t := range g.tileTex {
+		sum += len(t.src.Pix)
+	}
+	if sum > 200<<20 {
 		g.dropTiles(keep)
 	}
 }
@@ -75,8 +79,8 @@ func (g *game) dropTiles(keep map[string]bool) {
 	}
 }
 
-func (g *game) tileImage(path string) *ebiten.Image {
-	src, _ := app.TilePicture(path)
+func (g *game) tileImage(path string, px int) *ebiten.Image {
+	src, _ := app.TilePicture(path, px)
 	if src == nil {
 		return nil
 	}
@@ -102,14 +106,46 @@ var tileCol = map[int]color.RGBA{
 	app.TileCode: {150, 210, 110, 255}, app.TileDisc: {180, 190, 215, 255},
 }
 
-// drawTile malt eine Kachel nach r: das Bild oder einen gleich großen Platzhalter.
+// tileFont: Schriftgröße eines Namens. Kleiner als 11,5 Bildpunkte wird sie nie, sonst
+// kann man sie nicht mehr lesen.
+func tileFont(list, factor float64) float64 {
+	return max(list*factor, min(list, 11.5))
+}
+
+func (g *game) drawName(dst *ebiten.Image, t app.Tile, r image.Rectangle) {
+	size := tileFont(g.face.Size, t.Font)
+	f := &text.GoTextFace{Source: g.src, Size: size}
+	cw := size * g.cellW / g.face.Size
+	high := size * 1.2
+	lines := max(int(float64(r.Dy())/high), 1)
+	l := app.TileLabel(t.Name, int((float64(r.Dx())-4)/cw), lines)
+	br, bg, bb := t.Bg.RGB()
+	back := color.RGBA{0, 0, 0, 130}
+	if t.Solid {
+		back = color.RGBA{uint8(br), uint8(bg), uint8(bb), 255}
+	}
+	h := min(high*float64(len(l))+2, float64(r.Dy()))
+	vector.DrawFilledRect(dst, float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(h), back, false)
+	fr, fg, fb := t.Fg.RGB()
+	for i, s := range l {
+		op := &text.DrawOptions{}
+		op.GeoM.Translate(float64(r.Min.X)+2, float64(r.Min.Y)+high*float64(i))
+		op.ColorScale.ScaleWithColor(color.RGBA{uint8(fr), uint8(fg), uint8(fb), 255})
+		text.Draw(dst, s, f, op)
+	}
+}
+
+// drawTile malt eine Kachel nach r: das Bild oder einen gleich großen Platzhalter, darunter
+// den Namen.
 func (g *game) drawTile(dst *ebiten.Image, t app.Tile, r image.Rectangle) {
+	g.drawName(dst, t, image.Rect(r.Min.X, r.Min.Y+r.Dy()*(t.H-t.NameH)/t.H, r.Max.X, r.Max.Y))
+	r.Max.Y = r.Min.Y + r.Dy()*t.Pic/t.H - 2
 	x, y, w, h := float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy())
 	vector.DrawFilledRect(dst, x, y, w, h, color.RGBA{8, 14, 12, 215}, false)
 	c := tileCol[t.Kind]
 	edge := color.RGBA{c.R / 3, c.G / 3, c.B / 3, 255}
 	if t.Path != "" {
-		if img := g.tileImage(t.Path); img != nil {
+		if img := g.tileImage(t.Path, max(r.Dx(), r.Dy())); img != nil {
 			iw, ih := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
 			sc := math.Min(float64(w)/iw, float64(h)/ih)
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}

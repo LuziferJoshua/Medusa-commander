@@ -133,7 +133,7 @@ func (a *app) next() tcl.Event {
 		case *tcl.EventMouse:
 			x, y := e.Position()
 			if x != a.mouseX || y != a.mouseY {
-				a.mouseX, a.mouseY, a.mouseAt = x, y, time.Now()
+				a.mouseX, a.mouseY, a.mouseAt, a.still = x, y, time.Now(), false
 				a.armHover() // sonst zeichnet bei ruhender Maus niemand die Erklärung
 			}
 		}

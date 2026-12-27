@@ -9,7 +9,7 @@ import (
 
 func TestCanPreview(t *testing.T) {
 	for p, want := range map[string]bool{
-		`C:\Bilder\a.jpg`: true, `F:\888\v.MP4`: true, `C:\a.txt`: false, `C:\Musik\a.MP3`: true, `C:\a.opus`: true,
+		`C:\Bilder\a.jpg`: true, `F:\888\v.MP4`: true, `C:\a.txt`: true, `C:\a.xyz`: false, `C:\Musik\a.MP3`: true, `C:\a.opus`: true,
 		mtpJoin(mtpPrefix+"A17", "a.jpg"): true, mtpJoin(mtpPrefix+"A17", "a.txt"): false,
 		adbJoin(adbPrefix+"ABC/sdcard", "a.jpg"): true, adbJoin(adbPrefix+"ABC/sdcard", "a.txt"): false,
 	} {
@@ -24,7 +24,7 @@ func TestPreviewRate(t *testing.T) {
 		MtpTest: map[string]phoneTest{"FIX": {Rate: 120e6}, "A17": {Files: 5, Rate: 35e6}, "ALT": {Files: 5}}}}
 	for p, want := range map[string]bool{
 		`F:\Bilder\a.jpg`: true, t.TempDir() + "/film.mp4": true, // Laufwerke immer, auch ungetestet
-		`F:\Bilder\a.txt`:              false,
+		`F:\Bilder\a.txt`:              true,
 		adbPrefix + "FIX/sdcard/a.jpg": true, adbPrefix + "LAHM/sdcard/a.jpg": false, adbPrefix + "NEU/sdcard/a.jpg": false,
 		mtpPrefix + `FIX\a.jpg`: true, mtpPrefix + `A17\a.jpg`: false, mtpPrefix + `ALT\a.jpg`: false, mtpPrefix + `NEU\a.jpg`: false,
 	} {

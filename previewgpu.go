@@ -25,6 +25,8 @@ func (g *game) drawPreview(screen *ebiten.Image) {
 	var img *ebiten.Image
 	if app.IsVideo(path) {
 		img = g.videoImage(path)
+	} else if app.IsDoc(path) {
+		img = g.docImage(path)
 	} else {
 		img = g.loadPreview(path)
 	}
@@ -68,6 +70,21 @@ func (g *game) videoImage(path string) *ebiten.Image {
 	}
 	g.vidSeq = seq
 	return g.vidImg
+}
+
+// docImage: die gemalte Seite eines Dokuments, nil = noch nicht fertig.
+func (g *game) docImage(path string) *ebiten.Image {
+	src := app.DocPicture(path)
+	if src == nil {
+		return nil
+	}
+	if g.docTex.src != src {
+		if g.docTex.img != nil {
+			g.docTex.img.Deallocate()
+		}
+		g.docTex = tileTex{src, ebiten.NewImageFromImage(src)}
+	}
+	return g.docTex.img
 }
 
 func (g *game) loadPreview(path string) *ebiten.Image {

@@ -1,0 +1,17 @@
+From: =?utf-8?q?J=C3=B6rg?= <a@example.com>
+To: b@example.com
+Subject: =?utf-8?b?U2Now7ZuZSBHcsO8w59l?=
+Date: Sun, 27 Dec 2026 10:00:00 +0100
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="x"
+
+--x
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hallo Zo=C3=AB, 5 =E2=82=AC
+--x
+Content-Type: text/html
+
+<p>x</p>
+--x--

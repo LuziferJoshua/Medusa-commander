@@ -9,6 +9,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding/charmap"
+
 	"medusa2/tcl"
 )
 
@@ -89,10 +91,7 @@ func decode(b []byte) string {
 	if utf8.Valid(cut) {
 		return string(cut)
 	}
-	r := make([]rune, len(b))
-	for i, c := range b {
-		r[i] = rune(c)
-	}
+	r, _ := charmap.Windows1252.NewDecoder().Bytes(b)
 	return string(r)
 }
 

@@ -1,8 +1,11 @@
 package app
 
 import (
+	"cmp"
+	"fmt"
 	"image"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,8 +19,6 @@ import (
 // nur fest, wo welche Kachel liegt, die GPU-Ebene (tilesgpu.go) malt Bild oder Symbol.
 
 const (
-	tileW, tileH = 22, 9 // kleinste Kachel samt Abstand und Name
-
 	// TileRune steht in jeder Zelle einer Kachel. Liegt ein Fenster davor, ist das Zeichen
 	// dort weg, und die Kachel wird an der Stelle nicht gemalt.
 	TileRune = '\uE0F0'
@@ -41,11 +42,51 @@ const (
 	TileDisc
 )
 
+// tileSizes: die Stufen fürs Scrollrad. w und h: kleinste Kachel samt Abstand und Name,
+// name: Zeilen für den Namen, font: Schriftgröße im Vergleich zu den Listen.
+var tileSizes = []struct {
+	w, h, name int
+	font       float64
+}{
+	{11, 4, 1, 0.62}, {13, 5, 1, 0.68}, {16, 6, 1, 0.76}, {19, 7, 1, 0.88}, {22, 9, 1, 1},
+	{29, 12, 2, 1.1}, {38, 16, 2, 1.2}, {52, 22, 2, 1.35}, {74, 32, 2, 1.5},
+}
+
+const tileNormal = 4
+
+func (a *app) tileStep() int { return clamp(tileNormal+a.cfg.TileZoom, 0, len(tileSizes)-1) }
+
+// wheelIdle: Mausrad, während keine Voransicht offen ist.
+func (a *app) wheelIdle(i, x, y, dir int, scroll bool) {
+	p := a.p[i]
+	a.still = true
+	if !p.thumbs || scroll {
+		p.cur = clamp(p.cur+dir*p.wheel(), 0, max(len(p.entries)-1, 0))
+		return
+	}
+	k := a.indexAt(i, x, y)
+	old := a.tileStep()
+	a.cfg.TileZoom = clamp(old-dir, 0, len(tileSizes)-1) - tileNormal
+	if a.tileStep() == old || k < 0 {
+		return
+	}
+	p.cur = k // was unter der Maus lag, bleibt in dieser Zeile
+	_, w := a.panelX(i)
+	cols, _, _, th := a.tileGrid(w)
+	p.top = max(k/cols-(y-bodyY)/th, 0) * cols
+}
+
 type Tile struct {
 	Path       string // Bild, das hineingehört, "" = nur das Symbol
 	Kind       int
 	Ext        string
-	X, Y, W, H int // in Zellen
+	X, Y, W, H int // in Zellen, mit Namen
+	Pic        int // so viele Zeilen davon für das Bild
+	Name       string
+	NameH      int     // Zeilen für den Namen, ganz unten
+	Font       float64 // Schriftgröße im Vergleich zu den Listen
+	Fg, Bg     tcl.Color
+	Solid      bool // Name auf farbigem Grund (Cursor)
 }
 
 var (
@@ -123,7 +164,8 @@ func tileExt(e *entry) string {
 
 // tileGrid: Spalten, Zeilen und Maße der Kacheln in einem Fenster der Breite w.
 func (a *app) tileGrid(w int) (cols, rows, tw, th int) {
-	cols, rows = max((w-2)/tileW, 1), max(a.rows()/tileH, 1)
+	s := tileSizes[a.tileStep()]
+	cols, rows = max((w-2)/s.w, 1), max(a.rows()/s.h, 1)
 	return cols, rows, (w - 2) / cols, a.rows() / rows
 }
 
@@ -157,6 +199,7 @@ func (a *app) drawThumbs(i int) {
 	p := a.p[i]
 	x0, w := a.panelX(i)
 	cols, rows, tw, th := a.tileGrid(w)
+	size := tileSizes[a.tileStep()]
 	p.gcols, p.grows = cols, rows
 	p.top = clamp(p.top/cols, p.cur/cols-rows+1, p.cur/cols) * cols
 	for idx := range cols * rows {
@@ -166,8 +209,12 @@ func (a *app) drawThumbs(i int) {
 		}
 		e := &p.entries[k]
 		x, y := x0+1+(idx%cols)*tw, bodyY+(idx/cols)*th
-		t := Tile{Kind: tileKind(e), Ext: tileExt(e), X: x + 1, Y: y, W: tw - 2, H: th - 2}
-		if full := p.full(*e); !e.dir && !e.up && isImage(e.name) && !isDevicePath(p.path) && a.previewOK(full) {
+		t := Tile{Kind: tileKind(e), Ext: tileExt(e), X: x, Y: y, W: tw - 1, H: th, NameH: size.name, Font: size.font, Name: e.name}
+		if th > 6 { // eine Zeile Abstand zur nächsten Reihe
+			t.H--
+		}
+		t.Pic = t.H - t.NameH
+		if full := p.full(*e); !e.dir && !e.up && (isImage(e.name) || isDoc(e.name)) && !isDevicePath(p.path) && a.previewOK(full) {
 			t.Path = full
 		}
 		for cy := t.Y; cy < t.Y+t.H; cy++ {
@@ -175,26 +222,22 @@ func (a *app) drawThumbs(i int) {
 				a.s.SetContent(cx, cy, TileRune, nil, tcl.StyleDefault)
 			}
 		}
-		a.tiles = append(a.tiles, t)
-		fg := colText
-		switch {
-		case e.system:
-			fg = colSystem
-		case e.hidden:
-			fg = colHidden
-		case e.dir:
-			fg = colDir
-		}
-		label := fit(" "+runewidthTruncate(e.name, tw-2)+" ", tw-1)
+		t.Fg, t.Bg = colText, colBlack
 		switch {
 		case k == p.cur && i == a.act:
-			a.solid(x, y+th-2, label, colBlack, colCursor)
+			t.Fg, t.Bg, t.Solid = colBlack, colCursor, true
 		case e.mark:
-			a.ghost(x, y+th-2, label, colMark)
-		default:
-			a.ghost(x, y+th-2, label, fg)
+			t.Fg = colMark
+		case e.system:
+			t.Fg = colSystem
+		case e.hidden:
+			t.Fg = colHidden
+		case e.dir:
+			t.Fg = colDir
 		}
+		a.tiles = append(a.tiles, t)
 	}
+	a.tileStock(p)
 	if p.top > 0 {
 		a.ghost(x0+w-1, bodyY, "▲", colMark)
 	}
@@ -203,69 +246,216 @@ func (a *app) drawThumbs(i int) {
 	}
 }
 
+// TileLabel kürzt einen Namen auf n Zeichen je Zeile. Die Endung bleibt stehen: Eine
+// Dokumentseite verrät nicht, ob sie aus Word oder einem PDF kommt.
+func TileLabel(name string, n, lines int) (out []string) {
+	r := []rune(name)
+	for i, c := range r {
+		r[i] = printable(c)
+	}
+	n = max(n, 3)
+	if most := n * lines; len(r) > most {
+		x := []rune(filepath.Ext(string(r)))
+		if len(x) > 6 || len(x)+3 > most {
+			x = nil
+		}
+		r = append(append(r[:most-len(x)-1:most-len(x)-1], '~'), x...)
+	}
+	for ; len(r) > n; r = r[n:] {
+		out = append(out, string(r[:n]))
+	}
+	return append(out, string(r))
+}
+
 // ---- Verkleinerte Bilder, im Hintergrund geladen ----
 
 const (
-	tileMax   = 480 // längste Kante in Bildpunkten
-	tileKeep  = 200
+	tileKeep  = 160 << 20 // Speicher für fertige Bilder
 	tileLoads = 2
 )
+
+// tileEdge: Bilder gibt es in drei Größen, sonst bräuchten Hunderte kleine Kacheln zu
+// viel Speicher.
+func tileEdge(px int) int {
+	switch {
+	case px <= 160:
+		return 160
+	case px <= 480:
+		return 480
+	}
+	return 960
+}
 
 type tileImg struct {
 	img  *image.RGBA
 	done bool
+	edge int // gewünschte Größe
 	used int64
 }
 
 var tileCache = struct {
 	sync.Mutex
-	m    map[string]*tileImg
-	todo []string
-	busy int
-	tick int64
+	m     map[string]*tileImg
+	todo  []string
+	busy  int
+	tick  int64
+	bytes int
+	// Der Rest des Ordners, auf Vorrat geladen, wenn sonst nichts zu tun ist
+	edge     int
+	ahead    []string
+	aheadKey string
+	paused   bool
+	stocking bool
 }{m: map[string]*tileImg{}}
 
-// TilePicture: das verkleinerte Bild. done=false: wird noch geladen, img=nil und done:
-// nicht lesbar.
-func TilePicture(path string) (img *image.RGBA, done bool) {
+// TilePicture: das verkleinerte Bild für eine Kachel mit px Bildpunkten. done=false: wird
+// noch geladen (img ist dann nil oder das bisherige), img=nil und done: nicht lesbar.
+func TilePicture(path string, px int) (img *image.RGBA, done bool) {
 	c := &tileCache
 	c.Lock()
 	defer c.Unlock()
 	c.tick++
-	t := c.m[path]
+	t, edge := c.m[path], tileEdge(px)
+	c.edge = edge
 	if t == nil {
-		for k, o := range c.m { // die ältesten vergessen
-			if len(c.m) < tileKeep {
-				break
-			}
-			if o.done && o.used < c.tick-tileKeep/2 {
-				delete(c.m, k)
-			}
-		}
 		t = &tileImg{}
 		c.m[path] = t
+	}
+	if t.edge != edge && (t.edge == 0 || t.done && t.img != nil) {
+		t.edge, t.done = edge, false
 		c.todo = append(c.todo, path)
-		if c.busy < tileLoads {
-			c.busy++
-			go tileWork()
-		}
+		tileStart()
 	}
 	t.used = c.tick
 	return t.img, t.done
+}
+
+func tileStart() { // gesperrt aufrufen
+	if c := &tileCache; c.busy < tileLoads {
+		c.busy++
+		go tileWork()
+	}
+}
+
+// tileStock merkt vor, was im Ordner noch fehlt. Während einer Kopie ruht das.
+func (a *app) tileStock(p *panel) {
+	c := &tileCache
+	c.Lock()
+	defer c.Unlock()
+	c.paused = a.jobsActive() > 0 || a.copying()
+	if c.edge == 0 { // noch nichts gemalt
+		return
+	}
+	if key := fmt.Sprint(p.path, "|", len(p.entries), "|", c.edge); key != c.aheadKey && !isDevicePath(p.path) {
+		c.aheadKey, c.ahead = key, nil
+		for i := range p.entries { // erst was nach unten folgt, dann von vorn
+			e := &p.entries[(p.top+i)%len(p.entries)]
+			if !e.dir && !e.up && (isImage(e.name) || isDoc(e.name)) {
+				c.ahead = append(c.ahead, p.full(*e))
+			}
+		}
+	}
+	if len(c.ahead) > 0 && !c.paused && !c.stocking {
+		tileStart()
+	}
+}
+
+// nextAhead: das nächste auf Vorrat, "" = nichts zu tun. Gesperrt aufrufen.
+func nextAhead() string {
+	c := &tileCache
+	for !c.paused && !c.stocking && len(c.ahead) > 0 && c.bytes < tileKeep*3/4 {
+		path := c.ahead[0]
+		c.ahead = c.ahead[1:]
+		if t := c.m[path]; t == nil || t.done && t.img != nil && t.edge != c.edge {
+			if t == nil {
+				t = &tileImg{}
+				c.m[path] = t
+			}
+			t.edge, t.done = c.edge, false
+			return path
+		}
+	}
+	return ""
+}
+
+// tileTrim vergisst die am längsten nicht gezeigten Bilder. Gesperrt aufrufen.
+func tileTrim() {
+	c := &tileCache
+	if c.bytes <= tileKeep {
+		return
+	}
+	var l []string
+	for k, t := range c.m {
+		if t.done {
+			l = append(l, k)
+		}
+	}
+	slices.SortFunc(l, func(a, b string) int { return cmp.Compare(c.m[a].used, c.m[b].used) })
+	seen := tilesSeen()
+	for _, k := range l {
+		if c.bytes <= tileKeep*3/4 {
+			break
+		}
+		if t := c.m[k]; !seen[k] {
+			if t.img != nil {
+				c.bytes -= len(t.img.Pix)
+			}
+			delete(c.m, k)
+		}
+	}
+}
+
+func tilesSeen() map[string]bool {
+	m := map[string]bool{}
+	l, _ := Tiles()
+	for _, t := range l {
+		m[t.Path] = true
+	}
+	return m
 }
 
 func tileWork() {
 	c := &tileCache
 	c.Lock()
 	defer c.Unlock()
-	for len(c.todo) > 0 {
-		path := c.todo[len(c.todo)-1] // zuletzt gewünscht = gerade zu sehen
-		c.todo = c.todo[:len(c.todo)-1]
+	for {
+		path, stock := "", false
+		if n := len(c.todo); n > 0 {
+			path = c.todo[n-1] // zuletzt gewünscht = gerade zu sehen
+			c.todo = c.todo[:n-1]
+		} else if path = nextAhead(); path == "" {
+			break
+		} else {
+			stock = true
+		}
+		t := c.m[path]
+		if t == nil || t.done {
+			continue
+		}
+		if !stock && !tilesSeen()[path] { // schon weitergeblättert: beim nächsten Mal
+			if t.img != nil {
+				c.bytes -= len(t.img.Pix)
+			}
+			delete(c.m, path)
+			continue
+		}
+		edge := t.edge
+		c.stocking = c.stocking || stock
 		c.Unlock()
-		img := tileDecode(path)
+		img := tileDecode(path, edge)
 		c.Lock()
-		if t := c.m[path]; t != nil {
+		if stock {
+			c.stocking = false
+		}
+		if c.m[path] == t {
+			if t.img != nil {
+				c.bytes -= len(t.img.Pix)
+			}
+			if img != nil {
+				c.bytes += len(img.Pix)
+			}
 			t.img, t.done = img, true
+			tileTrim()
 		}
 		tileVer.Add(1)
 		wake()
@@ -273,30 +463,45 @@ func tileWork() {
 	c.busy--
 }
 
-func tileDecode(path string) (out *image.RGBA) {
+func tileDecode(path string, edge int) (out *image.RGBA) {
 	defer func() {
 		if recover() != nil { // defekte Bilder dürfen nicht abstürzen
 			out = nil
 		}
 	}()
-	f, err := openAny(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	src, _, err := image.Decode(f)
-	if err != nil {
-		return nil
+	var src image.Image
+	if isDoc(path) {
+		img, _, err := docRender(path, max(edge, 480))
+		if err != nil {
+			return nil
+		}
+		if edge >= 480 {
+			return img
+		}
+		src = img
+	} else {
+		f, err := openAny(path)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		if src, _, err = image.Decode(f); err != nil {
+			return nil
+		}
 	}
 	w, h := src.Bounds().Dx(), src.Bounds().Dy()
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	if m := max(w, h); m > tileMax {
-		w, h = max(w*tileMax/m, 1), max(h*tileMax/m, 1)
+	if m := max(w, h); m > edge {
+		w, h = max(w*edge/m, 1), max(h*edge/m, 1)
 	}
 	out = image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
+	if isDoc(path) { // Schrift nicht zu Pünktchen zerhacken
+		draw.BiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
+	} else {
+		draw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
+	}
 	return out
 }
 
@@ -304,7 +509,7 @@ func tileDecode(path string) (out *image.RGBA) {
 func tileForget() {
 	c := &tileCache
 	c.Lock()
-	c.m, c.todo = map[string]*tileImg{}, nil
+	c.m, c.todo, c.bytes, c.ahead, c.aheadKey = map[string]*tileImg{}, nil, 0, nil, ""
 	c.Unlock()
 	tileVer.Add(1)
 }

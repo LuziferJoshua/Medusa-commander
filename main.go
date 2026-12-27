@@ -67,6 +67,7 @@ type game struct {
 	shown                  drawSig       // was im letzten Bild zu sehen war (Standbild: nur bei Änderung zeichnen)
 	lastCells              []tcl.Cell
 	prevCache              map[string]*ebiten.Image
+	docTex                 tileTex
 	title                  string
 	startHid               bool
 	hidDone                bool

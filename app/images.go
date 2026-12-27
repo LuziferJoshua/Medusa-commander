@@ -201,6 +201,23 @@ func (a *app) drawPreview(side int, path string) {
 		}
 		iw, ih = w, h
 		tc, tr = fitCells(w, h, cols-2, rows-3)
+	} else if isDoc(path) {
+		d := docPicture(path)
+		if !d.done || d.img == nil {
+			msg := filepath.Base(path) + "  –  wird geladen …"
+			if d.done {
+				msg = errDocBad.Error()
+				if d.err == errDocLocked || d.err == errDocSlow {
+					msg = d.err.Error()
+				}
+			}
+			a.previewNote(side, msg)
+			return
+		}
+		cols = clamp(int(float64(min(a.w/2-2, 90))*z), 10, a.w-4) // größer als Bilder: Text soll lesbar sein
+		rows = clamp(int(float64(min(a.h-4, 48))*z), 6, a.h-3)
+		tc, tr = fitCells(d.img.Rect.Dx(), d.img.Rect.Dy(), cols-2, rows-3)
+		cap = filepath.Base(path) + pageNo(d.pages) + "  (Scrollrad: Größe)"
 	} else {
 		t := loadThumb(path, cols-2, rows-3) // nur für Seitenverhältnis & Maße
 		if t.err || t.cols == 0 {
@@ -281,9 +298,9 @@ var previewReady = 600 * time.Millisecond
 // Voransicht lädt.
 const kbPreviewDelay = 300 * time.Millisecond
 
-// canPreview: Voransicht für Bilder, Videos und Audiodateien.
+// canPreview: Voransicht für Bilder, Videos, Audiodateien und Dokumente (die nicht am Handy).
 func canPreview(path string) bool {
-	return !idevIsPath(path) && (isImage(path) || isVideoPath(path) || isAudio(path) && !inDisc(path))
+	return !idevIsPath(path) && (isImage(path) || isVideoPath(path) || isAudio(path) && !inDisc(path) || isDoc(path) && !isPhonePath(path))
 }
 
 // previewRate: Am Handy (MTP und USB-Debugging) gibt es die Voransicht nur, wenn das
@@ -328,12 +345,12 @@ func (a *app) drawImageHover() {
 		return
 	}
 	p, e := a.entryAt(a.mouseX, a.mouseY)
-	wait := time.Since(a.mouseAt) < previewReady
+	wait := time.Since(a.mouseAt) < previewReady || a.still
 	if a.kbMode { // mit den Pfeiltasten geblättert: die Datei unter dem Cursor
 		p, e = a.p[a.act], a.p[a.act].current()
 		wait = time.Since(a.keyAt) < kbPreviewDelay
 	}
-	if wait && !a.hidden && a.shown != "" && e != nil && a.shownOf == p.full(*e) { // Maus bewegt sich nur auf derselben Datei
+	if wait && !a.still && !a.hidden && a.shown != "" && e != nil && a.shownOf == p.full(*e) { // Maus bewegt sich nur auf derselben Datei
 		wait = false
 	}
 	if a.hidden || wait || e == nil || e.dir || e.up || !a.previewOK(p.full(*e)) || a.inPrevBox(a.mouseX, a.mouseY) && isVideoPath(a.shown) && !a.kbMode {

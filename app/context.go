@@ -145,7 +145,7 @@ func (a *app) context(i, px, py int) {
 		"Kopieren  → " + tail(other, 24), "Verschieben → " + tail(other, 24), "Dateien sortieren ...", "",
 		"Umbenennen", "Durchnummerieren ...", "Attribute ändern ...", "Senden an ...", "", "Löschen", "", "Eigenschaften"}
 	path := p.full(*e)
-	media := !e.dir && !isPhonePath(path) && canPreview(path) && !isImage(path)
+	media := !e.dir && !isPhonePath(path) && canPreview(path) && !isImage(path) && !isDoc(path)
 	if media {
 		off := a.cfg.NoVideoSound
 		if isAudio(path) {
