@@ -828,6 +828,7 @@ func (a *app) benchOne(target string, long bool, pr *profile, stop *atomic.Bool,
 		log("Räume Testdateien weg ...")
 		b.cleanup()
 	}()
+	b.ram = inspectDisk(target).ram
 	if in := inspectDisk(target); in.bus != "NVMe" { // zuerst, solange die Platte ruhig ist
 		if ms, ok := calmAccess(in, func() (float64, bool) { return measureAccess(target) }, accessWait); ok {
 			setAccess(in.key, ms)

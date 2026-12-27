@@ -23,7 +23,30 @@ type bench struct {
 	testVol int64 // nur Tests: Mengenobergrenze je Messung
 	fileNo  atomic.Int64
 	written atomic.Int64
+	ram     bool // RAM-Disk: nutzt sich nicht ab
 }
+
+// steady wiederholt eine Messung, bis zusammen eine Sekunde gemessen ist. Auf einer
+// kleinen RAM-Disk ist eine einzelne nach einer Zehntelsekunde vorbei, und jeder
+// Ruckler von Windows halbiert das Ergebnis. Andere Laufwerke schont eine Grenze: nie
+// mehr schreiben als auf einem mit viel freiem Platz.
+func (b *bench) steady(run func() (float64, error)) (float64, error) {
+	var vol, sec float64
+	for {
+		t := time.Now()
+		r, err := run()
+		if err != nil {
+			return 0, err
+		}
+		d := time.Since(t).Seconds()
+		vol, sec = vol+r*d, sec+d
+		if sec <= 0 || sec >= min(b.per.Seconds(), 1) || !b.ram && vol+r*d > benchVol {
+			return vol / max(sec, 1e-9), nil
+		}
+	}
+}
+
+const benchVol = 3 << 30 // so viel schreibt eine Messung höchstens
 
 func newBench(target string, stop *atomic.Bool, log func(string)) (*bench, error) {
 	dir, err := os.MkdirTemp(lp(target), "medusa-test-")
@@ -231,24 +254,29 @@ func (b *bench) blockSweep(free int64) ([]benchPoint, int, error) {
 		if b.stop.Load() {
 			return nil, 0, errCancelled
 		}
-		f, p, err := b.newFile(vol)
+		var sum int64
+		r, err := b.steady(func() (float64, error) {
+			if b.stop.Load() {
+				return 0, errCancelled
+			}
+			f, p, err := b.newFile(vol)
+			if err != nil {
+				return 0, err
+			}
+			defer os.Remove(p)
+			defer f.close()
+			start := time.Now()
+			for sum = 0; sum < vol && !b.stop.Load(); sum += int64(mb << 20) {
+				if err := f.write(buf[:mb<<20]); err != nil {
+					return 0, err
+				}
+			}
+			f.flush()
+			return float64(sum) / max(time.Since(start).Seconds(), 0.001), nil
+		})
 		if err != nil {
 			return nil, 0, err
 		}
-		start := time.Now()
-		var sum int64
-		for sum < vol && !b.stop.Load() {
-			if err := f.write(buf[:mb<<20]); err != nil {
-				f.close()
-				os.Remove(p)
-				return nil, 0, err
-			}
-			sum += int64(mb << 20)
-		}
-		f.flush()
-		f.close()
-		os.Remove(p)
-		r := float64(sum) / max(time.Since(start).Seconds(), 0.001)
 		b.log(fmt.Sprintf("   %5d MB-Blöcke : %s/s  (%s je Messung geschrieben)", mb, human(int64(r)), human(sum)))
 		pts = append(pts, benchPoint{1, mb, r})
 	}
@@ -257,7 +285,7 @@ func (b *bench) blockSweep(free int64) ([]benchPoint, int, error) {
 
 func (b *bench) quick(target string) (profile, error) {
 	free, _ := freeSpace(target)
-	budget := min(int64(3<<30), free/4)
+	budget := min(int64(benchVol), free/4)
 	if budget < 256<<20 {
 		return profile{}, fmt.Errorf("zu wenig freier Platz für den Test")
 	}
@@ -277,7 +305,9 @@ func (b *bench) quick(target string) (profile, error) {
 	b.log(fmt.Sprintf("(Ladder mit %d MB-Blöcken)", ladderBlock))
 	steps := slices.DeleteFunc([]int{1, 2, 4, 8, 16, 24, 32, 48, 64}, func(n int) bool { return n > 1 && int64(n*ladderBlock)<<20 > free2/2 })
 	sustain, maxW, wpts, err := b.ladder(nil, steps,
-		func(n int) (float64, error) { return b.large(n, ladderBlock, budget) })
+		func(n int) (float64, error) {
+			return b.steady(func() (float64, error) { return b.large(n, ladderBlock, budget) })
+		})
 	if err != nil {
 		return profile{}, err
 	}

@@ -78,3 +78,37 @@ func TestBenchSmallDisk(t *testing.T) {
 		t.Error("Reste:", left)
 	}
 }
+
+// Eine sehr kurze Messung wird wiederholt, damit ein Ruckler sie nicht verfälscht.
+func TestBenchSteady(t *testing.T) {
+	b := &bench{per: 100 * time.Millisecond, ram: true}
+	n := 0
+	run := func(rate float64) func() (float64, error) {
+		n = 0
+		return func() (float64, error) {
+			n++
+			d := 10 * time.Millisecond
+			if n == 1 {
+				d *= 2 // Ruckler: gleiche Menge in doppelter Zeit
+			}
+			t := time.Now()
+			time.Sleep(d)
+			return rate * 0.01 / time.Since(t).Seconds(), nil
+		}
+	}
+	if r, err := b.steady(run(10 << 30)); err != nil || n < 5 || r < 6<<30 || r > 10<<30 {
+		t.Error("RAM-Disk", n, r, err)
+	}
+	b.ram = false
+	if b.steady(run(200 << 30)); n != 1 { // 2 GB je Lauf: ein zweiter ginge über die Grenze
+		t.Error("SSD", n)
+	}
+	b.per = time.Millisecond
+	if b.steady(run(1)); n != 1 {
+		t.Error("lange genug, trotzdem wiederholt", n)
+	}
+	n = 0
+	if _, err := b.steady(func() (float64, error) { n++; return 0, errCancelled }); err != errCancelled || n != 1 {
+		t.Error("Abbruch", n, err)
+	}
+}
