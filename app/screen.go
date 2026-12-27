@@ -110,6 +110,9 @@ func HudBlocked(cx, cy int) bool {
 	if menuOpen.Load() {
 		return true
 	}
+	if on, _, x, y, w, h := PreviewState(); on && cx >= x-2 && cx < x+w+2 && cy >= y-1 && cy < y+h+3 {
+		return true // Voransicht: Dort liegt der Tonknopf
+	}
 	x, y := int(stripX.Load()), int(stripY.Load())
 	return y > 0 && cy >= y && cx >= x // die Warteschlange liegt dort
 }

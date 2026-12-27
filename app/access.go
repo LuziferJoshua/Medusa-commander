@@ -183,6 +183,9 @@ func rndText(p profile) string {
 // einer Sekunde, nur Lesen). true: Es gibt etwas Neues zu speichern.
 func ensureAccess(paths ...string) (fresh bool) {
 	for _, p := range paths {
+		if lxIs(p) {
+			continue
+		}
 		d := inspectDisk(p)
 		measMu.Lock()
 		skip := d.key == "" || unmeas[d.key] || d.bus == "NVMe" || meas[d.key].ms > 0

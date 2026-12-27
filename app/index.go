@@ -77,6 +77,9 @@ func idxKey(root string) string { return strings.ToUpper(filepath.Clean(root)) }
 
 // volumeRoot: Laufwerkswurzel eines Pfads (C:\ bzw. / außerhalb von Windows).
 func volumeRoot(path string) string {
+	if lxIs(path) {
+		return lxRoot(path)
+	}
 	if v := filepath.VolumeName(path); v != "" {
 		return v + string(filepath.Separator)
 	}
@@ -148,7 +151,7 @@ func idxEntries(files []idxFile, root, id, prefix string) (out []entry) {
 func indexDrivesNow() []driveInfo {
 	var out []driveInfo
 	for _, d := range listDrives() {
-		if (d.kind == "Fest" || d.kind == "Wechsel" || d.kind == ramDisk || d.kind == "Netz") && filepath.VolumeName(d.root) != "" {
+		if (d.kind == "Fest" || d.kind == "Wechsel" || d.kind == ramDisk || d.kind == "Netz") && filepath.VolumeName(d.root) != "" || lxIs(d.root) && d.free+d.total > 0 && lxReadable(d.root) {
 			out = append(out, d)
 		}
 	}

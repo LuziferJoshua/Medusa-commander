@@ -19,12 +19,20 @@ import (
 func lp(p string) string { return p }
 
 type ioFile struct {
+	lx     *lxFile // Quelle auf einer Linux-Partition
 	f      *os.File
 	direct bool
 	closed bool
 }
 
 func openRead(path string, direct bool) (*ioFile, error) {
+	if lxIs(path) {
+		l, err := lxOpen(path)
+		if err != nil {
+			return nil, err
+		}
+		return &ioFile{lx: l, closed: true}, nil
+	}
 	f, err := os.Open(path)
 	return &ioFile{f: f, direct: direct}, err
 }
@@ -39,13 +47,23 @@ func openWrite(path string, size int64, direct bool) (*ioFile, error) {
 	return &ioFile{f: f, direct: direct}, err
 }
 func (f *ioFile) readFull(b []byte) (int, error) {
+	if f.lx != nil {
+		return f.lx.readFull(b)
+	}
 	n, err := io.ReadFull(f.f, b)
 	if err == io.EOF || err == io.ErrUnexpectedEOF {
 		err = nil
 	}
 	return n, err
 }
-func (f *ioFile) seek(off int64) error { _, err := f.f.Seek(off, 0); return err }
+func (f *ioFile) seek(off int64) error {
+	if f.lx != nil {
+		f.lx.pos = off
+		return nil
+	}
+	_, err := f.f.Seek(off, 0)
+	return err
+}
 func (f *ioFile) write(b []byte) error { _, err := f.f.Write(b); return err }
 func (f *ioFile) flush() error         { return f.f.Sync() }
 func (f *ioFile) finish(size int64, src *ioFile) error {
@@ -57,6 +75,9 @@ func (f *ioFile) finish(size int64, src *ioFile) error {
 	f.closed = true
 	if err := f.f.Close(); err != nil {
 		return err
+	}
+	if src.lx != nil {
+		return os.Chtimes(f.f.Name(), src.lx.in.mtime, src.lx.in.mtime)
 	}
 	st, err := src.f.Stat()
 	if err != nil {
@@ -87,6 +108,7 @@ func listDrives() []driveInfo {
 		}
 	}
 	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // MTP (hier nur Tests) und ADB
+	out = append(out, lxDrives()...)                              // Linux-Partitionen
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice
 	return out
 }
@@ -114,6 +136,9 @@ func readVolume(root string) volLimit {
 }
 
 func freeSpace(dir string) (int64, int64) {
+	if lxIs(dir) {
+		return lxSpace(dir)
+	}
 	var s syscall.Statfs_t
 	for syscall.Statfs(dir, &s) != nil {
 		if up := filepath.Dir(dir); up != dir {
@@ -140,6 +165,9 @@ func inspectDisk(path string) diskInfo {
 				return d
 			}
 		}
+	}
+	if p := lxOf(path); p != nil {
+		return lxInspect(p)
 	}
 	d := diskInfo{number: -1, key: "linux-" + filepath.VolumeName(path), health: healthUnknown}
 	_, d.bytes = freeSpace(path)

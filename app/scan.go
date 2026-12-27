@@ -70,7 +70,7 @@ const tmpSuffix = ".medusa~"
 
 var systemNames = map[string]bool{
 	"system volume information": true, "$recycle.bin": true, "pagefile.sys": true,
-	"hiberfil.sys": true, "swapfile.sys": true, "dumpstack.log.tmp": true,
+	"hiberfil.sys": true, "swapfile.sys": true, "dumpstack.log.tmp": true, "lost+found": true,
 }
 
 func samePath(a, b string) bool {
@@ -119,7 +119,7 @@ func (s *scanner) run(sources []source, dstDir string) (*plan, error) {
 		if isInside(target, so.path) {
 			return nil, fmt.Errorf("Ziel liegt innerhalb der Quelle: %s", so.path)
 		}
-		info, err := os.Lstat(lp(so.path))
+		info, err := rdLstat(so.path)
 		if errors.Is(err, fs.ErrPermission) { // kein Zugriff: überspringen und melden
 			s.note("Kein Zugriff, ausgelassen: %s", so.path)
 			continue
@@ -162,7 +162,7 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 	if info.IsDir() || driveRoot {
 		me := len(s.p.dirs)
 		s.p.dirs = append(s.p.dirs, dirItem{src, dst, info.ModTime(), driveRoot})
-		entries, err := os.ReadDir(lp(src))
+		entries, err := rdDir(src)
 		if err != nil {
 			s.note("Ordner nicht lesbar: %s: %v", src, err)
 		}
@@ -218,7 +218,7 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 		}
 	}
 	if have, err := os.Lstat(lp(dst)); err == nil {
-		if si, e := os.Stat(lp(src)); e == nil && os.SameFile(si, have) {
+		if si, e := rdStat(src); e == nil && os.SameFile(si, have) {
 			s.note("Quelle und Ziel sind dieselbe Datei, ausgelassen: %s", src)
 			return nil
 		}

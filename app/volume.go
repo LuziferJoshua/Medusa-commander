@@ -77,6 +77,9 @@ func volOf(path string) volLimit {
 	if path == "" || isDevicePath(path) {
 		return newVolLimit("", 0, 0)
 	}
+	if lxIs(path) {
+		return newVolLimit("Linux", 0, 0)
+	}
 	key := volKey(path)
 	vols.Lock()
 	s, ok := vols.m[key]

@@ -116,11 +116,20 @@ func (a *app) context(i, px, py int) {
 	items := []string{"Ansehen", "Bearbeiten", "",
 		"Kopieren  → " + tail(other, 24), "Verschieben → " + tail(other, 24), "Dateien sortieren ...", "",
 		"Umbenennen", "Durchnummerieren ...", "Attribute ändern ...", "Senden an ...", "", "Löschen", "", "Eigenschaften"}
+	path := p.full(*e)
+	media := !e.dir && !isPhonePath(path) && canPreview(path) && !isImage(path)
+	if media {
+		off := a.cfg.NoVideoSound
+		if isAudio(path) {
+			off = a.cfg.NoAudioPrev
+		}
+		items = append(items, "", "Ton in der Voransicht: "+map[bool]string{false: "an (ausschalten)", true: "aus (einschalten)"}[off])
+	}
 	switch a.popup(px, py, items) {
 	case 0:
 		a.viewOrEnter()
 	case 1:
-		if !e.dir {
+		if !e.dir && !a.readOnly(p.path) {
 			a.fault(openWith(p.full(*e), true))
 		}
 	case 3:
@@ -141,6 +150,13 @@ func (a *app) context(i, px, py int) {
 		a.remove()
 	case 14:
 		a.properties(p)
+	case 16:
+		if isAudio(path) {
+			a.cfg.NoAudioPrev = !a.cfg.NoAudioPrev
+			a.cfg.save()
+		} else {
+			a.toggleSound()
+		}
 	}
 }
 
@@ -148,8 +164,7 @@ func (a *app) renameEntry(p *panel, e *entry) {
 	if e == nil || e.up {
 		return
 	}
-	if discView(p.path) {
-		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
+	if a.readOnly(p.path) {
 		return
 	}
 	n, ok := a.input("Umbenennen", "Neuer Name (mit Endung):", e.name)
@@ -181,8 +196,7 @@ var numberOrders = []string{"Name (A–Z)", "Endung, dann Name", "Größe aufste
 // numberFiles hängt an die gewählten Dateien eine laufende Nummer an, in einer
 // vom Benutzer bestimmten Reihenfolge. Beispiel: e.bat → e1.bat, e2.bat ...
 func (a *app) numberFiles(p *panel) {
-	if discView(p.path) {
-		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
+	if a.readOnly(p.path) {
 		return
 	}
 	var files []entry
@@ -353,7 +367,7 @@ func (a *app) properties(p *panel) {
 				dirs += st.dirs
 				continue
 			}
-			err := filepath.WalkDir(lp(full), func(_ string, d os.DirEntry, err error) error {
+			err := rdWalk(full, func(_ string, d os.DirEntry, err error) error {
 				if stop() {
 					return errCancelled
 				}
@@ -409,8 +423,7 @@ func (a *app) properties(p *panel) {
 // attributes ändert die Datei-/Ordner-Attribute (schreibgeschützt, versteckt,
 // System). Manche Änderungen – vor allem an Systemdateien – brauchen Admin.
 func (a *app) attributes(p *panel) {
-	if discView(p.path) {
-		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
+	if a.readOnly(p.path) {
 		return
 	}
 	es := p.chosen()

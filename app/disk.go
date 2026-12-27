@@ -135,7 +135,11 @@ func driveNames(drives []driveInfo, disk func(string) diskInfo) (out []string) {
 			out = append(out, "")
 			continue
 		}
-		out = append(out, d.root+"  "+fit(d.label, wide)+"   "+t)
+		root := d.root
+		if lxIs(root) {
+			root = "» "
+		}
+		out = append(out, root+"  "+fit(d.label, wide)+"   "+t)
 	}
 	return out
 }

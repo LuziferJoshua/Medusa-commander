@@ -268,10 +268,8 @@ func (a *app) entryAt(mx, my int) (*panel, *entry) {
 	if p.info || p.tree {
 		return nil, nil
 	}
-	x0, w := a.panelX(i)
-	cw := (w - 1) / p.cols(w)
-	k := p.top + min((mx-x0)/cw, p.cols(w)-1)*a.rows() + my - bodyY
-	if k < 0 || k >= len(p.entries) {
+	k := a.indexAt(i, mx, my)
+	if k < 0 {
 		return nil, nil
 	}
 	return p, &p.entries[k]
@@ -381,68 +379,6 @@ func (a *app) drawImageHover() {
 		}
 	}
 	a.tipShown = true
-}
-
-// Kachelmaße der Ansicht "Große Symbole".
-const tileW, tileH = 22, 9
-
-// drawThumbs zeichnet die Spalte als Raster großer Symbole mit Bildvorschau.
-func (a *app) drawThumbs(i int) {
-	p := a.p[i]
-	x0, w := a.panelX(i)
-	H := a.h - 2
-	cols := max((w-2)/tileW, 1)
-	rows := max((H-4)/tileH, 1)
-	page := cols * rows
-	p.gcols = cols
-	p.top = (p.cur / page) * page
-	for idx := range page {
-		k := p.top + idx
-		if k >= len(p.entries) {
-			break
-		}
-		e := p.entries[k]
-		cx := x0 + 1 + (idx%cols)*tileW
-		cy := 2 + (idx/cols)*tileH
-		sel := k == p.cur && i == a.act
-		// Bild oder großes Symbol
-		iw, ih := tileW-2, tileH-2
-		if !e.dir && !e.up && isImage(e.name) && !isDevicePath(p.path) && a.previewOK(p.full(e)) {
-			t := loadThumb(p.full(e), iw, ih)
-			if !t.err && t.cols > 0 {
-				t.draw(a, cx+1+(iw-t.cols)/2, cy+(ih-t.rows)/2)
-			} else {
-				a.ghost(cx+iw/2, cy+ih/2, "🖼", colDim)
-			}
-		} else {
-			glyph, c := "▦", colText
-			switch {
-			case e.up:
-				glyph, c = "↩", colDir
-			case e.dir:
-				glyph, c = "▣", colDir
-			}
-			a.ghost(cx+iw/2-1, cy+ih/2, glyph, c)
-		}
-		name := e.name
-		fg := colText
-		if e.dir {
-			fg = colDir
-		}
-		if e.system {
-			fg = colSystem
-		} else if e.hidden {
-			fg = colHidden
-		}
-		label := fit(" "+runewidthTruncate(name, tileW-2)+" ", tileW)
-		if sel {
-			a.solid(cx, cy+tileH-1, label, colBlack, colCursor)
-		} else if e.mark {
-			a.ghost(cx, cy+tileH-1, label, colMark)
-		} else {
-			a.ghost(cx, cy+tileH-1, label, fg)
-		}
-	}
 }
 
 func runewidthTruncate(s string, w int) string {

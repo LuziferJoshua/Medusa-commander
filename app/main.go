@@ -80,6 +80,7 @@ type app struct {
 	leftFrom        [2]int
 	rested          [2]int // hier stand die Maus, als die Voransicht aufging
 	boxDist         int
+	tiles           []Tile
 	pinArm          bool      // gerade vergrößert: beim nächsten Zeichnen prüfen, ob fixiert wird
 	prevBox         [4]int    // Rahmen der zuletzt gezeigten Voransicht (x, y, w, h)
 	clickLock       time.Time // nach Doppelklick kurz keine Klicks annehmen
@@ -402,6 +403,8 @@ func (a *app) handleEvent(ev tcl.Event) bool {
 }
 
 func (a *app) draw() {
+	a.tiles = nil
+	defer func() { setTiles(a.tiles) }()
 	a.tipShown = false
 	for y := range a.h {
 		a.ghost(0, y, strings.Repeat(" ", a.w), colText)
@@ -570,7 +573,11 @@ func (a *app) up(p *panel) {
 		return
 	}
 	if isLocalAgg(p.path) { // aus der Sammelansicht zurück zur Laufwerkswurzel
-		a.enter(p, filepath.VolumeName(p.path)+string(filepath.Separator), "")
+		a.enter(p, volumeRoot(p.path), "")
+		return
+	}
+	if lxIsRoot(p.path) {
+		p.loadComputer(a.drives, lxRoot(p.path))
 		return
 	}
 	if up, ok := parentDir(p.path); ok {
@@ -588,6 +595,9 @@ func (a *app) key(k *tcl.EventKey) {
 	p := a.p[a.act]
 	_, w := a.panelX(a.act)
 	page := a.rows() * p.cols(w)
+	if p.thumbs {
+		page = max(p.gcols*p.grows, 1)
+	}
 	alt, ctrl, shift := k.Modifiers()&tcl.ModAlt != 0, k.Modifiers()&tcl.ModCtrl != 0, k.Modifiers()&tcl.ModShift != 0
 	empty := len(a.cmd.r) == 0
 	last := len(p.entries) - 1
@@ -988,14 +998,9 @@ func (a *app) mouse(m *tcl.EventMouse) {
 	}
 	i := a.paneAt(x)
 	p := a.p[i]
-	x0, w := a.panelX(i)
 	hit := func() (int, bool) {
-		if y < bodyY || y >= bodyY+a.rows() || p.info {
-			return 0, false
-		}
-		cw := (w - 1) / p.cols(w)
-		k := p.top + min((x-x0)/cw, p.cols(w)-1)*a.rows() + y - bodyY
-		return k, k < len(p.entries)
+		k := a.indexAt(i, x, y)
+		return k, k >= 0
 	}
 	// Mausrad: über einem Bild/Video (oder bei fixierter Voransicht) die Größe
 	// der Voransicht ändern. Hoch = größer: liegt sie danach über der Maus, wird
@@ -1013,7 +1018,7 @@ func (a *app) mouse(m *tcl.EventMouse) {
 			a.pinArm = true
 			return
 		}
-		p.cur = max(p.cur-3, 0)
+		p.cur = max(p.cur-p.wheel(), 0)
 		return
 	}
 	if cur&tcl.WheelDown != 0 {
@@ -1022,7 +1027,7 @@ func (a *app) mouse(m *tcl.EventMouse) {
 			a.pinPath, a.pinArm = "", false
 			return
 		}
-		p.cur = clamp(p.cur+3, 0, max(len(p.entries)-1, 0))
+		p.cur = clamp(p.cur+p.wheel(), 0, max(len(p.entries)-1, 0))
 		return
 	}
 	// Nur echte Druck-FLANKEN behandeln: ein Klick = ein Ereignis.
@@ -1155,7 +1160,7 @@ func (a *app) driveMenu(i int) {
 		if v := volOf(d.root); d.kind != "Netz" && v.fs != "" && v.fs != "NTFS" {
 			tag += " " + v.title()
 		}
-		items[n] = fmt.Sprintf(" %-3s %s %-8s %s", d.root[:min(2, len(d.root))], fit(d.label, 18), tag, size)
+		items[n] = fmt.Sprintf(" %-3s %s %-8s %s", shortRoot(d.root), fit(d.label, 18), tag, size)
 		if isInside(a.p[i].path, d.root) || samePath(a.p[i].path, d.root) {
 			sel = n
 		}
@@ -1184,8 +1189,7 @@ func (a *app) driveMenu(i int) {
 }
 
 func (a *app) mkdir() {
-	if p := a.p[a.act]; discView(p.path) {
-		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.")
+	if p := a.p[a.act]; a.readOnly(p.path) {
 		return
 	}
 	if isLocalAgg(a.p[a.act].path) {
@@ -1212,8 +1216,7 @@ func (a *app) toggleIndex() {
 
 func (a *app) remove() {
 	p := a.p[a.act]
-	if discView(p.path) {
-		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
+	if a.readOnly(p.path) {
 		return
 	}
 	es := p.chosen()
@@ -1329,14 +1332,14 @@ func (a *app) find() {
 	}
 	var hits []string
 	err := a.busy("Suche ...", func(stop func() bool, show func(string)) error {
-		return filepath.WalkDir(lp(root), func(p string, d os.DirEntry, err error) error {
+		return rdWalk(root, func(p string, d os.DirEntry, err error) error {
 			if stop() {
 				return errCancelled
 			}
 			if d != nil && d.IsDir() {
 				show(p)
 			}
-			if err != nil || p == lp(root) || d.IsDir() {
+			if err != nil || p == lp(root) || p == root || d.IsDir() {
 				return nil
 			}
 			if namePat != "" && namePat != "*.*" && !match(namePat, d.Name()) {

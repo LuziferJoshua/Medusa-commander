@@ -54,7 +54,9 @@ var errLongPath = errors.New("zu lang wegen tieferer Ordnerstruktur am Ziel")
 
 // pathRule: Der Pfad soll am Ziel lesbar bleiben. War er schon in der Quelle zu lang,
 // wird trotzdem kopiert, sonst fehlte die Datei in der Sicherung.
-func (f *fileItem) pathRule() bool { return nameLen(f.src) <= maxPath && !isDevicePath(f.dst) }
+func (f *fileItem) pathRule() bool {
+	return (nameLen(f.src) <= maxPath || lxIs(f.src)) && !isDevicePath(f.dst)
+}
 
 // deep: Der Name selbst geht, aber mit dem tieferen Ordner am Ziel wird es zu lang.
 func (f *fileItem) deep() bool {
@@ -159,7 +161,7 @@ func checkName(f *fileItem, name string, used map[string]bool) string {
 	if used[strings.ToLower(dst)] {
 		return "Diesen Namen hast du schon einer anderen Datei gegeben."
 	}
-	if _, err := os.Lstat(lp(src)); err == nil && !samePath(src, f.src) {
+	if _, err := rdLstat(src); err == nil && !samePath(src, f.src) {
 		return "In diesem Ordner gibt es schon eine Datei mit diesem Namen."
 	}
 	if _, err := os.Lstat(lp(dst)); err == nil {
@@ -645,6 +647,10 @@ func (a *app) askShort(f *fileItem, name string, used map[string]bool) string {
 // Kopie den neuen Namen.
 func renameSource(f fileItem, name string) (out fileItem, ok bool) {
 	src := filepath.Join(filepath.Dir(f.src), name)
+	if lxIs(f.src) { // dort wird nichts umbenannt
+		f.dst, f.conflict, f.dir = filepath.Join(filepath.Dir(f.dst), name), false, 0
+		return f, false
+	}
 	if _, err := os.Lstat(lp(src)); samePath(src, f.src) || os.IsNotExist(err) && os.Rename(lp(f.src), lp(src)) == nil {
 		if ok = true; !samePath(src, f.src) {
 			indexMoved(f.src, src)

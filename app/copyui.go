@@ -275,6 +275,14 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 		}
 	}
 	dst := a.abs(in)
+	if discView(dst) {
+		a.readOnly(dst)
+		return
+	}
+	if move && lxIs(src[0].path) {
+		a.message(verb, "Von einer Linux-Partition kann nur kopiert werden, gelöscht wird dort nichts.\nEs wird kopiert.")
+		move, verb = false, "Kopieren"
+	}
 	single := len(src) == 1 && allowRename && move
 	if single && !strings.HasSuffix(in, `\`) && !strings.HasSuffix(in, "/") {
 		st, err := os.Stat(lp(dst))
@@ -564,8 +572,12 @@ func (a *app) drawJob(j *job, verb string, rate, avg10, rd, wr float64, hist []f
 	a.ghost(x, 1, fmt.Sprintf("%s von %s   %d von %d Dateien   %.1f %%", human(done), human(all), j.filesOK.Load(), len(j.plan.files), pct), colDir)
 	a.ghost(x, 2, bar(iw, done, all), colCursor)
 	el := time.Since(j.start)
-	eta := cmp.Or(j.etaText(), "Restzeit gleich")
-	a.ghost(x, 3, fmt.Sprintf("Jetzt %s/s   Quelle liest %s/s   Ziel schreibt %s/s", human(int64(rate)), human(int64(rd)), human(int64(wr))), colText)
+	eta, now := cmp.Or(j.etaText(), "Restzeit gleich"), time.Now()
+	if j.still(now) != "" { // sonst zählt sie immer weiter hoch
+		eta = "Restzeit offen, solange nichts vorangeht"
+	}
+	still := j.still(now)
+	a.ghost(x, 3, fmt.Sprintf("Jetzt %s/s%s   Quelle liest %s/s   Ziel schreibt %s/s", human(int64(rate)), still, human(int64(rd)), human(int64(wr))), colText)
 	a.ghost(x, 4, fmt.Sprintf("Schnitt (10 s): %s/s (%s)   Zeit %s   %s", human(int64(avg10)), perHour(avg10), dur(el), eta), colText)
 	a.ghost(x, 5, "Dateigröße: "+sizes, colText)
 

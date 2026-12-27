@@ -242,7 +242,7 @@ func netLocate(h netHost) (netHost, bool) {
 
 // uncParts: „\\Rechner\Freigabe\Ordner“ -> Rechner und Freigabe.
 func uncParts(path string) (host, share string, ok bool) {
-	if !strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, `\\?\`) {
+	if lxIs(path) || !strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, `\\?\`) {
 		return "", "", false
 	}
 	p := strings.SplitN(path[2:], `\`, 3)

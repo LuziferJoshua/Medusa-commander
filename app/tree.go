@@ -1,8 +1,8 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/mattn/go-runewidth"
@@ -85,7 +85,7 @@ func (p *panel) expand() {
 	if e == nil || e.open || e.link {
 		return
 	}
-	list, _ := os.ReadDir(lp(e.path))
+	list, _ := rdDir(e.path)
 	var kids []entry
 	for _, d := range list {
 		if !d.IsDir() || e.drive && systemNames[strings.ToLower(d.Name())] {
@@ -143,6 +143,9 @@ func (a *app) driveDisk(root string) diskInfo {
 		a.diskByRoot = map[string]diskInfo{}
 	}
 	key := filepath.VolumeName(root)
+	if lxIs(root) {
+		key = lxRoot(root)
+	}
 	if key == "" {
 		key = root
 	}
@@ -160,10 +163,13 @@ func (a *app) drawDriveBar(i int) {
 	lastX := x0 + 2
 	for n, x := range a.driveBar(i) {
 		d := a.drives[n]
-		if d.kind == "MTP" || d.kind == "ADB" || d.kind == "APPLE" { // Gerät hervorheben (kein Laufwerksbuchstabe)
+		if lxIs(d.root) || d.kind == "MTP" || d.kind == "ADB" || d.kind == "APPLE" { // Gerät hervorheben (kein Laufwerksbuchstabe)
 			l := "#"
 			if r := []rune(d.label); len(r) > 0 {
 				l = strings.ToUpper(string(r[0]))
+			}
+			if lxIs(d.root) {
+				l = "L"
 			}
 			bg := colTitle
 			if !(samePath(p.path, d.root) || isInside(p.path, d.root)) {
@@ -191,7 +197,7 @@ func (a *app) drawDriveBar(i int) {
 		lastX = x + 3
 	}
 	// Laufwerkseigenschaften der eigenen Spalte, rechtsbündig.
-	if vol := filepath.VolumeName(p.path); vol != p.diskVol || p.disk.key == "" {
+	if vol := cmp.Or(lxRootOr(p.path), filepath.VolumeName(p.path)); vol != p.diskVol || p.disk.key == "" {
 		p.diskVol, p.disk = vol, a.driveDisk(p.path)
 	}
 	if mtpIsPath(p.path) || adbIsPath(p.path) || idevIsPath(p.path) {

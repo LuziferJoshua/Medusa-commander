@@ -110,7 +110,8 @@ type job struct {
 	stalling                            bool        // gerade ein Hänger-Neustart (mu)
 	retry                               []fileItem  // abgebrochene Dateien, neu einzureihen (mu)
 	lastStall                           time.Time
-	spinFn                              func() error // optionaler, abgesicherter Spindown der Zielplatte
+	spinFn                              func() error  // optionaler, abgesicherter Spindown der Zielplatte
+	kickAfter                           time.Duration // so lange ohne jeden Zugriff, dann Platz freigeben
 	stallDetect, stallGap, stallRestDur time.Duration
 	stallRate                           float64
 	stalls                              int
@@ -135,7 +136,7 @@ func newJob(p *plan, o options) *job {
 		dirsMade: map[string]bool{}, finished: make(chan struct{}),
 		tick: 500 * time.Millisecond, winSpan: guardWindow, busyMin: guardBusy,
 		restUnit: time.Second, autoSpan: 8 * time.Second,
-		stallDetect: 25 * time.Second, stallGap: 60 * time.Second, stallRestDur: 12 * time.Second, stallRate: 300 << 10}
+		kickAfter: 20 * time.Second, stallDetect: 25 * time.Second, stallGap: 60 * time.Second, stallRestDur: 12 * time.Second, stallRate: 300 << 10}
 	j.idle = sync.NewCond(&j.mu)
 	return j
 }
@@ -487,7 +488,9 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 		return err
 	}
 	direct := f.size >= directMin && !j.opt.Device
+	j.rd.begin() // eine schlafende Platte braucht schon zum Öffnen ihre Zeit
 	r, err := openRead(f.src, direct)
+	j.rd.end(0)
 	if err != nil {
 		if os.IsNotExist(err) { // war beim Einlesen da, jetzt weg -> Virenschutz?
 			return fmt.Errorf("%w: %s", errSourceGone, f.src)
@@ -732,6 +735,7 @@ func (j *job) supervise(stop chan struct{}) {
 	strikes := 0
 	var guardOff, lowSince time.Time
 	var ap autopilot
+	var move lastMove
 	for {
 		select {
 		case <-stop:
@@ -792,6 +796,17 @@ func (j *job) supervise(stop chan struct{}) {
 		}
 
 		r := j.wr.read()
+		// Totenwächter: Kein Zugriff auf Quelle oder Ziel, und trotzdem geht nichts voran.
+		// Das ist kein Problem der Platte, sondern ein blockierter Platz: freigeben.
+		q := j.rd.read()
+		if sum := r.bytes + r.ops + q.bytes + q.ops + j.filesOK.Load() + j.dirAt.Load(); move.at.IsZero() || sum != move.sum || !j.wr.idle() || !j.rd.idle() {
+			move = lastMove{sum: sum, at: now}
+		} else if now.Sub(move.at) >= j.kickAfter && j.dirStep.Load() == 0 {
+			j.event("Seit %.0f s kein Zugriff: Kopie neu angestoßen", now.Sub(move.at).Seconds())
+			dbg("Totenwächter: %s", j.g.kick())
+			j.idle.Broadcast()
+			move.at = now
+		}
 		win.add(r)
 		d := win.delta()
 		// Harter Hänger: Platte antwortet praktisch nicht mehr (Rate nahe 0).

@@ -273,6 +273,9 @@ func (a *app) organizeFrom(src []source) {
 	case first == "" || first == computerPath:
 		a.message(title, "Bitte erst ein Laufwerk oder einen Ordner öffnen oder anklicken.")
 		return
+	case lxIs(first):
+		a.message(title, "Direkt von einer Linux-Partition geht das noch nicht.\nBitte die Dateien erst mit F5 herauskopieren und dort sortieren.")
+		return
 	case discView(first):
 		a.message(title, "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte erst mit F5 herauskopieren.")
 		return

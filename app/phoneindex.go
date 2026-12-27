@@ -647,6 +647,7 @@ func (a *app) phoneScan(root string) bool {
 
 // reread: Strg+R. Handy-Ordner werden dabei wirklich neu gelesen.
 func (a *app) reread() {
+	tileForget()
 	p := a.p[a.act]
 	if mtpIsPath(p.path) && !mtpSimOn() {
 		if root, id := aggType(p.path); id != "" {

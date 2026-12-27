@@ -368,7 +368,7 @@ func (fr *discReader) Close() error { return nil }
 // discSplit zerlegt einen Pfad in Image-Datei und inneren Pfad. ok=false: der
 // Pfad liegt in keinem Image.
 func discSplit(path string) (img, inner string, ok bool) {
-	if path == "" || isDevicePath(path) || path == computerPath {
+	if path == "" || isDevicePath(path) || path == computerPath || lxIs(path) {
 		return "", "", false
 	}
 	cur := filepath.Clean(path)
@@ -392,10 +392,13 @@ func discSplit(path string) (img, inner string, ok bool) {
 }
 
 // inDisc: liegt der Pfad IN einem Image (die Image-Datei selbst zählt nicht)?
-func inDisc(path string) bool { _, inner, ok := discSplit(path); return ok && inner != "" }
+func inDisc(path string) bool {
+	_, inner, ok := discSplit(path)
+	return ok && inner != "" || lxIs(path)
+}
 
 // discView: zeigt die Spalte gerade den Inhalt eines Images (auch dessen Wurzel)?
-func discView(path string) bool { _, _, ok := discSplit(path); return ok }
+func discView(path string) bool { _, _, ok := discSplit(path); return ok || lxIs(path) }
 
 var (
 	discMu    sync.Mutex
@@ -440,8 +443,27 @@ func discRecOf(path string) (*discImg, discRec, error) {
 	return d, r, err
 }
 
+// innerFile: eine Datei aus einem CD-Image oder von einer Linux-Partition.
+func innerFile(path string) (io.ReaderAt, int64, error) {
+	if lxIs(path) {
+		f, err := lxOpen(path)
+		if err != nil {
+			return nil, 0, err
+		}
+		return f, f.in.size, nil
+	}
+	d, r, err := discRecOf(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	return d.open(r), r.size, nil
+}
+
 // openAny öffnet eine Datei zum Lesen – auch aus einem CD-Image.
 func openAny(path string) (io.ReadCloser, error) {
+	if lxIs(path) {
+		return lxOpen(path)
+	}
 	if inDisc(path) {
 		d, r, err := discRecOf(path)
 		if err != nil {
@@ -493,26 +515,26 @@ func (p *panel) loadDisc(path, img, inner, focus string) error {
 // discTemp holt eine Datei aus dem Image in einen Zwischenordner (zum Öffnen
 // mit einem anderen Programm). Gleiche Datei = wiederverwendet.
 func discTemp(path string, maxSize int64) (string, error) {
-	d, r, err := discRecOf(path)
+	r, size, err := innerFile(path)
 	if err != nil {
 		return "", err
 	}
-	if r.size > maxSize {
-		return "", fmt.Errorf("zu groß (%s) – bitte mit F5 herauskopieren", human(r.size))
+	if size > maxSize {
+		return "", fmt.Errorf("zu groß (%s) – bitte mit F5 herauskopieren", human(size))
 	}
 	h := fnv.New64a()
 	h.Write([]byte(path))
 	dir := filepath.Join(os.TempDir(), "medusa-image")
 	os.MkdirAll(dir, 0o755)
 	out := filepath.Join(dir, fmt.Sprintf("%x_%s", h.Sum64(), filepath.Base(path)))
-	if st, err := os.Stat(out); err == nil && st.Size() == r.size {
+	if st, err := os.Stat(out); err == nil && st.Size() == size {
 		return out, nil
 	}
 	f, err := os.Create(out)
 	if err != nil {
 		return "", err
 	}
-	_, err = io.Copy(f, io.NewSectionReader(d.open(r), 0, r.size))
+	_, err = io.Copy(f, io.NewSectionReader(r, 0, size))
 	f.Close()
 	if err != nil {
 		os.Remove(out)
@@ -526,13 +548,13 @@ func discTemp(path string, maxSize int64) (string, error) {
 // darum wird nur ein Stück ab 10 % herausgeholt (schnell). Andere Formate
 // werden bis 400 MB ganz herausgeholt.
 func discPreviewFile(path string) (file string, chunk bool, err error) {
-	d, r, err := discRecOf(path)
+	r, size, err := innerFile(path)
 	if err != nil {
 		return "", false, err
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 	ps := ext == ".dat" || ext == ".mpg" || ext == ".mpeg" || ext == ".vob" || ext == ".m2v" || ext == ".mpv"
-	if !ps || r.size < 96<<20 {
+	if !ps || size < 96<<20 {
 		f, err := discTemp(path, 400<<20)
 		return f, false, err
 	}
@@ -549,7 +571,7 @@ func discPreviewFile(path string) (file string, chunk bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	_, err = io.Copy(f, io.NewSectionReader(d.open(r), int64(float64(r.size)*videoAt), n))
+	_, err = io.Copy(f, io.NewSectionReader(r, int64(float64(size)*videoAt), n))
 	f.Close()
 	if err != nil {
 		os.Remove(out)
@@ -572,14 +594,14 @@ func isVCDTrack(path string) bool {
 
 // statAny: Änderungszeit und Größe – auch für Dateien in einem Image.
 func statAny(path string) (time.Time, int64, error) {
-	if inDisc(path) {
+	if inDisc(path) && !lxIs(path) {
 		d, r, err := discRecOf(path)
 		if err != nil {
 			return time.Time{}, 0, err
 		}
 		return d.mod, r.size, nil
 	}
-	st, err := os.Stat(lp(path))
+	st, err := rdStat(path)
 	if err != nil {
 		return time.Time{}, 0, err
 	}

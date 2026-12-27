@@ -7,7 +7,7 @@ import (
 )
 
 // stillFor: ab so langem Stillstand nennt Medusa den Grund.
-const stillFor = 15 * time.Second
+const stillFor = 6 * time.Second
 
 // lastMove merkt sich, wann zuletzt etwas voranging.
 type lastMove struct {
@@ -57,7 +57,7 @@ func (j *job) why(now time.Time) string {
 	if j.move.at.IsZero() || now.Sub(j.move.at) < stillFor {
 		return ""
 	}
-	name, since := "", humanDur(now.Sub(j.move.at))
+	name, since, parked := "", humanDur(now.Sub(j.move.at)), true
 	for _, s := range j.slots {
 		if s == nil {
 			continue
@@ -65,6 +65,7 @@ func (j *job) why(now time.Time) string {
 		if s.phase.Load().(string) == "prüfe" {
 			return "prüft " + tail(filepath.Base(s.name), 30)
 		}
+		parked = parked && s.parked.Load()
 		if name == "" || !s.parked.Load() {
 			name = tail(filepath.Base(s.name), 30)
 		}
@@ -75,5 +76,18 @@ func (j *job) why(now time.Time) string {
 	case reading:
 		return "wartet seit " + since + " auf die Quelle: " + name
 	}
+	if name != "" && parked {
+		return "wartet seit " + since + ", bis eine andere Datei fertig ist: " + name
+	}
 	return "steht seit " + since + ": " + name
+}
+
+// still: „ (seit 2 min)“ für die Zeile mit dem Tempo, solange nichts vorangeht.
+func (j *job) still(now time.Time) string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.move.at.IsZero() || now.Sub(j.move.at) < stillFor {
+		return ""
+	}
+	return " (seit " + humanDur(now.Sub(j.move.at)) + ")"
 }

@@ -50,8 +50,9 @@ type game struct {
 	densFrac               float64 // vom Regler gewünschte Dichte 0..1
 	densCap                float64 // von der Echtzeit-Leistung erlaubte Höchstdichte
 	densDrag               bool
-	hudOn                  bool    // Regler-Leiste ist gerade zu sehen (nur dann bedienbar)
-	detFrac                float64 // Detail-Regler (Härchen) 0..1
+	tileTex                map[string]*tileTex // Bilder der großen Symbole
+	hudOn                  bool                // Regler-Leiste ist gerade zu sehen (nur dann bedienbar)
+	detFrac                float64             // Detail-Regler (Härchen) 0..1
 	detDrag                bool
 	spdFrac                float64 // Tempo-Regler 0..1
 	spdDrag                bool
@@ -172,6 +173,8 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	g.drawBackground(screen, q, sw, sh)
 
+	g.drawTiles(screen, gw, gh)
+
 	// Hintergründe. Normal halbtransparent (die Würmer scheinen durch), aber
 	// Blockzeichen (Bildvorschau, ▀ usw.) deckend, damit das Bild stimmt.
 	quad := func(v *[]ebiten.Vertex, i *[]uint16, x0, y0, x1, y1 float32, r, gg, b, a float32) {
@@ -233,7 +236,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 				x = g.drawSpan(screen, x, y, gw) - 1
 				continue
 			}
-			if c.Ru == 0 || c.Ru == ' ' {
+			if c.Ru == 0 || c.Ru == ' ' || c.Ru == app.TileRune {
 				continue
 			}
 			if _, _, _, _, _, isBlk := blockRegion(c.Ru); isBlk {

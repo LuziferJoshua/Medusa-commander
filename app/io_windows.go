@@ -31,6 +31,7 @@ func lp(p string) string {
 }
 
 type ioFile struct {
+	lx     *lxFile // Quelle auf einer Linux-Partition
 	h      windows.Handle
 	direct bool
 	closed bool
@@ -61,6 +62,13 @@ func open(path string, access, share, create uint32, direct bool) (*ioFile, erro
 }
 
 func openRead(path string, direct bool) (*ioFile, error) {
+	if lxIs(path) {
+		l, err := lxOpen(path)
+		if err != nil {
+			return nil, err
+		}
+		return &ioFile{lx: l, closed: true}, nil
+	}
 	return open(path, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.OPEN_EXISTING, direct)
 }
 
@@ -85,6 +93,9 @@ func (f *ioFile) setSize(n int64) error {
 }
 
 func (f *ioFile) readFull(b []byte) (int, error) {
+	if f.lx != nil {
+		return f.lx.readFull(b)
+	}
 	n := 0
 	for n < len(b) {
 		var k uint32
@@ -104,6 +115,10 @@ func (f *ioFile) readFull(b []byte) (int, error) {
 }
 
 func (f *ioFile) seek(off int64) error {
+	if f.lx != nil {
+		f.lx.pos = off
+		return nil
+	}
 	_, err := windows.Seek(f.h, off, 0)
 	return err
 }
@@ -127,7 +142,17 @@ func (f *ioFile) finish(size int64, src *ioFile) error {
 		return err
 	}
 	var c, a, w windows.Filetime
-	if windows.GetFileTime(src.h, &c, &a, &w) == nil {
+	ok := false
+	if src.lx != nil {
+		w = windows.NsecToFiletime(src.lx.in.mtime.UnixNano())
+		c, a, ok = w, w, true
+		if !src.lx.in.birth.IsZero() {
+			c = windows.NsecToFiletime(src.lx.in.birth.UnixNano())
+		}
+	} else {
+		ok = windows.GetFileTime(src.h, &c, &a, &w) == nil
+	}
+	if ok {
 		if windows.SetFileTime(f.h, &c, &a, &w) != nil { // FAT kann nichts vor 1980
 			old := windows.NsecToFiletime(fatEpoch.Add(24 * time.Hour).UnixNano())
 			windows.SetFileTime(f.h, nil, nil, &old)
@@ -180,6 +205,9 @@ func replaceFile(from, to string) error {
 }
 
 func copyAttributes(from, to string) {
+	if lxIs(from) {
+		return
+	}
 	a, e1 := windows.UTF16PtrFromString(lp(from))
 	b, e2 := windows.UTF16PtrFromString(lp(to))
 	if e1 != nil || e2 != nil {
@@ -267,6 +295,7 @@ func listDrives() []driveInfo {
 		out = append(out, d)
 	}
 	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // Handys/Tablets: MTP und USB-Debugging
+	out = append(out, lxDrives()...)                              // Linux-Partitionen
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice (Apple)
 	return out
 }
@@ -295,6 +324,9 @@ func readVolume(root string) volLimit {
 }
 
 func freeSpace(dir string) (free, total int64) {
+	if lxIs(dir) {
+		return lxSpace(dir)
+	}
 	for { // Ziel existiert evtl. noch nicht: nächsten vorhandenen Ordner nehmen
 		if p, err := windows.UTF16PtrFromString(dir); err == nil {
 			var f, t uint64
@@ -329,18 +361,23 @@ func inspectDisk(path string) diskInfo {
 	d := diskInfo{number: -1}
 	vol := filepath.VolumeName(path)
 	d.key = strings.ToUpper(vol)
-	if len(vol) != 2 {
+	lxp := lxOf(path)
+	if len(vol) != 2 && lxp == nil {
 		return d
 	}
-	root, _ := windows.UTF16PtrFromString(vol + `\`)
-	var serial uint32
-	var label [260]uint16
-	if windows.GetVolumeInformation(root, &label[0], 260, &serial, nil, nil, nil, 0) == nil {
-		d.key = fmt.Sprintf("vol-%08X", serial)
-	}
-	_, d.bytes = freeSpace(vol + `\`)
-	d.ram = windows.GetDriveType(root) == windows.DRIVE_RAMDISK || isRamName(dosDevice(vol), "", windows.UTF16ToString(label[:]))
 	name, _ := windows.UTF16PtrFromString(`\\.\` + vol)
+	if lxp != nil {
+		d.key, d.bytes, name = fmt.Sprintf("linux-%d-%s", lxp.size, lxp.name), lxp.size, lxPath(lxp.disk.number)
+	} else {
+		root, _ := windows.UTF16PtrFromString(vol + `\`)
+		var serial uint32
+		var label [260]uint16
+		if windows.GetVolumeInformation(root, &label[0], 260, &serial, nil, nil, nil, 0) == nil {
+			d.key = fmt.Sprintf("vol-%08X", serial)
+		}
+		_, d.bytes = freeSpace(vol + `\`)
+		d.ram = windows.GetDriveType(root) == windows.DRIVE_RAMDISK || isRamName(dosDevice(vol), "", windows.UTF16ToString(label[:]))
+	}
 	// Zugriff 0 genügt für die Abfrage: keine Administratorrechte nötig.
 	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
 	if err != nil {

@@ -61,7 +61,7 @@ func (r *idxRun) work(stop func() bool, rest func()) {
 		r.last = dir
 		r.mu.Unlock()
 
-		list, err := os.ReadDir(lp(dir))
+		list, err := rdDir(dir)
 		var files []idxFile
 		var subs []string
 		for _, de := range list {
@@ -147,7 +147,7 @@ func idxRunFor(d driveInfo) *idxRun {
 func (r *idxRun) store() {
 	r.commit.Do(func() {
 		key := idxKey(r.d.root)
-		_, gone := os.ReadDir(lp(r.d.root)) // zwischendurch abgezogen? Dann zählt es nicht
+		_, gone := rdDir(r.d.root) // zwischendurch abgezogen? Dann zählt es nicht
 		idxMu.Lock()
 		mine := idxRuns[key] == r
 		if mine {

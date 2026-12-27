@@ -47,7 +47,7 @@ func (a *app) watchDrives() {
 			}
 			seen[d.root] = true
 			changed = true // neues Laufwerk/Gerät -> Computer-Ansicht auffrischen
-			if d.kind == "CD/DVD" || d.kind == "Netz" || d.kind == "?" || d.kind == "MTP" || d.kind == "ADB" || d.kind == "APPLE" {
+			if lxIs(d.root) || d.kind == "CD/DVD" || d.kind == "Netz" || d.kind == "?" || d.kind == "MTP" || d.kind == "ADB" || d.kind == "APPLE" {
 				a.maybeArchivePrompt(d) // Handy/Tablet: evtl. „Archiv aktualisieren?" anbieten
 				continue                // Geräte (Handy/Tablet) sind keine testbaren Datenträger
 			}

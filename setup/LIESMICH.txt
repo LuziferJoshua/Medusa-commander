@@ -51,6 +51,9 @@ BEDIENUNG (wie Norton Commander)
   F9 ........... Menüleiste              F10 ...... Beenden
 
 SPEZIALFUNKTIONEN
+  • Linux-Partitionen (ext2, ext3, ext4) auf angeschlossenen Platten
+    öffnen und Dateien herauskopieren. Medusa liest dort nur und
+    schreibt nichts. Fragt Windows „formatieren?“: immer Abbrechen!
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

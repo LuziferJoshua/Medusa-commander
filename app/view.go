@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -51,7 +50,7 @@ func (a *app) viewOrEnter() {
 		return
 	}
 	err := a.busy("Zähle "+e.name, func(stop func() bool, show func(string)) error {
-		return filepath.WalkDir(lp(full), func(_ string, d os.DirEntry, err error) error {
+		return rdWalk(full, func(_ string, d os.DirEntry, err error) error {
 			if stop() {
 				return errCancelled
 			}

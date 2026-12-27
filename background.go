@@ -120,6 +120,7 @@ func (g *game) loadStill() {
 // drawSig fasst alles zusammen, was außer den Rasterzellen das Bild bestimmt.
 type drawSig struct {
 	sw, sh, gw, gh, cx, cy, mx, my, q int
+	tiles                             int64
 	drag, live                        bool
 	prevOn                            bool
 	prevPath                          string
@@ -139,6 +140,7 @@ func (g *game) unchanged(gw, gh, cx, cy, sw, sh, q int) bool {
 	if on && app.IsVideo(path) {
 		s.vseq = app.VideoFrame(path, 0, nil)
 	}
+	_, s.tiles = app.Tiles()
 	if slices.ContainsFunc(g.cells, func(c tcl.Cell) bool { return c.Run }) {
 		s.run = app.RunOffset()
 	}

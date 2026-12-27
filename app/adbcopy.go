@@ -33,6 +33,10 @@ func (a *app) maybeDeviceCopy(src []source, target string, move bool) bool {
 	srcMtp, dstMtp := mtpIsPath(src[0].path), mtpIsPath(target)
 	srcIdev, dstIdev := idevIsPath(src[0].path), idevIsPath(target)
 	switch {
+	case lxIs(target):
+		a.readOnly(target)
+	case lxIs(src[0].path):
+		return false // geht über das normale Kopieren
 	case discView(target):
 		a.message("CD-Image", "In ein CD-/DVD-Image kann nicht kopiert werden.\nBitte in der anderen Spalte einen Ordner auf dem PC öffnen.")
 	case inDisc(src[0].path):

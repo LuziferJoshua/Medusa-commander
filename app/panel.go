@@ -45,6 +45,7 @@ type panel struct {
 	thumbs   bool
 	head     string // Spaltenköpfe der Laufwerksübersicht
 	gcols    int
+	grows    int
 	diskVol  string
 	disk     diskInfo
 	facts    func(driveInfo) driveFacts
@@ -60,6 +61,9 @@ func parentDir(p string) (string, bool) {
 	}
 	if idevIsPath(p) {
 		return idevParent(p)
+	}
+	if lxIsRoot(p) {
+		return p, false
 	}
 	up := filepath.Dir(p)
 	return up, up != p
@@ -104,7 +108,7 @@ func driveTable(drives []driveInfo, facts func(driveInfo) driveFacts) (head stri
 			wide[k] = max(wide[k], runewidth.StringWidth(c[k]))
 		}
 		names[i] = runewidth.FillRight(d.root, 5) + runewidth.Truncate(d.label, 20, "~")
-		if isDevicePath(d.root) {
+		if isDevicePath(d.root) || lxIs(d.root) {
 			names[i] = "» " + runewidth.Truncate(strings.TrimSuffix(strings.TrimSuffix(d.label, " (ADB)"), " (Apple)"), 20, "~")
 		}
 		wn = max(wn, runewidth.StringWidth(names[i]))
@@ -222,13 +226,13 @@ func (p *panel) load(path, focus string) error {
 		return p.loadLocalAgg(path, root, id, wide, focus)
 	}
 	if p.tree {
-		if _, err := os.Stat(lp(path)); err != nil {
+		if _, err := rdStat(path); err != nil {
 			return err
 		}
 		p.loadTree(path)
 		return nil
 	}
-	list, err := os.ReadDir(lp(path))
+	list, err := rdDir(path)
 	if err != nil && len(list) == 0 {
 		return err
 	}
@@ -244,7 +248,7 @@ func (p *panel) load(path, focus string) error {
 	p.entries = nil
 	if _, ok := parentDir(path); ok {
 		p.entries = append(p.entries, entry{name: "..", dir: true, up: true, size: -1})
-	} else if filepath.VolumeName(path) != "" {
+	} else if filepath.VolumeName(path) != "" || lxIs(path) {
 		p.entries = append(p.entries, entry{name: "..", dir: true, up: true, size: -1}) // -> Computer
 	}
 	for _, d := range list {
@@ -253,7 +257,7 @@ func (p *panel) load(path, focus string) error {
 			e.mtime = in.ModTime()
 			if in.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 				e.link = true
-				if t, err := os.Stat(lp(filepath.Join(path, e.name))); err == nil {
+				if t, err := rdStat(filepath.Join(path, e.name)); err == nil {
 					e.dir = t.IsDir()
 				}
 			}
@@ -261,6 +265,9 @@ func (p *panel) load(path, focus string) error {
 				e.size = in.Size()
 			}
 			e.hidden, e.system, e.readonly, e.created = fileMeta(in)
+			if x, ok := in.(lxInfo); ok {
+				e.created = x.in.birth
+			}
 			if strings.HasPrefix(e.name, ".") && e.name != ".." {
 				e.hidden = true
 			}
@@ -284,6 +291,9 @@ func (p *panel) load(path, focus string) error {
 
 // isDriveRoot erkennt die Wurzel eines Laufwerks (z. B. C:\ oder /).
 func isDriveRoot(path string) bool {
+	if lxIs(path) {
+		return lxIsRoot(path)
+	}
 	c := filepath.Clean(path)
 	return c == filepath.VolumeName(c)+string(filepath.Separator)
 }
@@ -300,6 +310,9 @@ func isDriveRoot(path string) bool {
 // Ordnerart gruppiert mit Namen dahinter – „» Downloads Anna“, „» Downloads Ben“.
 // Zum Schluss „» Benutzer“: die Übersicht aller Benutzerordner (\Users).
 func quickEntries(drivePath string) []entry {
+	if lxIs(drivePath) {
+		return lxQuick(lxRoot(drivePath))
+	}
 	vol := filepath.VolumeName(filepath.Clean(drivePath))
 	root := vol + string(filepath.Separator)
 	var profs []string
@@ -443,6 +456,9 @@ func mediaSkipDir(root, parent, name string, wide bool) bool {
 	if !wide {
 		return false
 	}
+	if lxIs(root) {
+		return lxSkipDir(root, parent, name)
+	}
 	if samePath(parent, root) && (driveSkipRoot[l] || runtime.GOOS != "windows" && (l == "proc" || l == "sys" || l == "dev")) {
 		return true
 	}
@@ -485,7 +501,7 @@ func walkMedia(root string, wide bool, stop func() bool, fn func(full string, d 
 // aktuellen Hintergrund-Index, kommt die Liste sofort von dort; nachgeprüft wird
 // dann im Hintergrund.
 func (p *panel) loadLocalAgg(path, root, id string, wide bool, focus string) error {
-	if fi, err := os.Stat(lp(root)); err != nil || !fi.IsDir() {
+	if fi, err := rdStat(root); err != nil || !fi.IsDir() {
 		return fmt.Errorf("Ordner nicht gefunden: %s", root)
 	}
 	found, ok := indexLookup(root, id, wide)
@@ -514,7 +530,7 @@ func firstDir(base string, subs []string) string {
 		if sub != "" {
 			full = filepath.Join(base, sub)
 		}
-		if fi, err := os.Stat(lp(full)); err == nil && fi.IsDir() {
+		if fi, err := rdStat(full); err == nil && fi.IsDir() {
 			return full
 		}
 	}
@@ -555,7 +571,7 @@ func windowsProfiles(root string) []string {
 	return nil
 }
 
-func exists(p string) bool { _, err := os.Stat(lp(p)); return err == nil }
+func exists(p string) bool { _, err := rdStat(p); return err == nil }
 
 // headRegion: ein anklickbarer Spaltenkopf.
 type headRegion struct {
@@ -681,6 +697,14 @@ func (p *panel) cols(w int) int {
 		return max((w-1)/22, 1)
 	}
 	return 1
+}
+
+// wheel: so viele Einträge rückt das Mausrad weiter.
+func (p *panel) wheel() int {
+	if p.thumbs {
+		return max(p.gcols, 1)
+	}
+	return 3
 }
 
 func (a *app) rows() int { return max(a.h-9, 1) }
@@ -819,6 +843,10 @@ func (a *app) drawPanel(i int) {
 			}
 		}
 	}
+	// Laufwerks-Info in der sonst leeren Trennlinie unten: Größe, freier Platz, Tempo.
+	if foot := a.driveFoot(p); foot != "" {
+		a.ghost(x0+2, h-3, " "+foot+" ", colText)
+	}
 	// Scroll-Markierung am rechten Rand: Pfeile zeigen, dass oben bzw. unten
 	// noch mehr Einträge sind (sonst sieht man längere Listen leicht nicht).
 	if p.top > 0 {
@@ -848,6 +876,58 @@ func (a *app) drawPanel(i int) {
 		a.ghost(x0+1, h-2, fit(e.name, w-3-rw), colText)
 		a.ghost(x0+w-1-rw, h-2, right, colText)
 	}
+}
+
+// driveFoot: knappe Laufwerks-Angabe für die untere Trennlinie.
+func (a *app) driveFoot(p *panel) string {
+	if mtpIsPath(p.path) || adbIsPath(p.path) || idevIsPath(p.path) {
+		return a.deviceCapText(p.path)[min(3, len(a.deviceCapText(p.path))):] // " · 32 GB (12 GB frei)" ohne führendes " · "
+	}
+	var free, total int64
+	root := ""
+	for _, d := range a.drives {
+		if samePath(p.path, d.root) || isInside(p.path, d.root) {
+			free, total, root = d.free, d.total, d.root
+		}
+	}
+	if total <= 0 {
+		return ""
+	}
+	parts := []string{p.disk.media(), human(total), human(free) + " frei"}
+	if r := a.footRate(root); r != "" {
+		parts = append(parts, r)
+	} else if pr, ok := a.cfg.Profiles[p.disk.key]; ok && pr.Rate > 0 {
+		parts = append(parts, "~"+human(int64(pr.Rate))+"/s")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// footRate: läuft eine Kopie auf diesem Laufwerk, ihr erreichtes Tempo (Schreiben,
+// sonst Lesen). "" = keine.
+func (a *app) footRate(root string) string {
+	if root == "" {
+		return ""
+	}
+	a.jobsMu.Lock()
+	defer a.jobsMu.Unlock()
+	for _, t := range a.jobs {
+		if t.j == nil {
+			continue
+		}
+		if isInside(t.dst, root) || samePath(t.dst, root) {
+			if r := t.j.wr.read().rate(); r > 0 {
+				return human(int64(r)) + "/s schreiben"
+			}
+		}
+		for _, src := range t.src {
+			if isInside(src.path, root) || samePath(src.path, root) {
+				if r := t.j.rd.read().rate(); r > 0 {
+					return human(int64(r)) + "/s lesen"
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (a *app) drawInfo(x, w, i int) {

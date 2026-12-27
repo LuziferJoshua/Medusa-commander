@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -122,6 +123,19 @@ func newGate(limit int) *gate {
 	g.c = sync.NewCond(&g.mu)
 	return g
 }
+
+// kick gibt einen Platz mehr frei, wenn angefangene Dateien keinen bekommen.
+func (g *gate) kick() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	s := fmt.Sprintf("%d Plätze, %d belegt, %d angefangene warten", g.limit, g.held, g.mid)
+	if g.held >= g.limit {
+		g.limit = g.held + 1
+	}
+	g.c.Broadcast()
+	return s
+}
+
 func (g *gate) setLimit(n int) {
 	g.mu.Lock()
 	g.limit = n
