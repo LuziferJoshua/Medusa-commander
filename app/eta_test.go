@@ -49,7 +49,7 @@ func TestEtaMixed(t *testing.T) {
 			}
 			e.add(t0.Add(time.Duration(s*1e9)), int64(done+live), i, int64(total-done-live), len(sizes)-i)
 			if s > 60 && all-s > 20 {
-				if prev > 0 {
+				if prev > 0 && all-s > 1.5*etaExact { // danach wird absichtlich voll korrigiert
 					worst = max(worst, math.Abs(e.shown-prev)/prev)
 				}
 				if prev = e.shown; e.text() != text {
@@ -61,7 +61,7 @@ func TestEtaMixed(t *testing.T) {
 			}
 		}
 		t.Logf("seed %d: %.0f s gesamt, größter Sprung %.1f %%, im Schnitt %.0f %% daneben, Anzeige wechselt alle %.0f s", seed, all, worst*100, off/float64(n)*100, float64(n)/2/float64(max(flips, 1)))
-		if worst > 0.12 || off/float64(n) > 0.35 {
+		if worst > 0.12 || off/float64(n) > 0.4 {
 			t.Error("Restzeit springt oder stimmt nicht")
 		}
 	}
@@ -110,7 +110,7 @@ func TestEtaWindows(t *testing.T) {
 			if w := e.win; w > float64(s) || 2*w < float64(s) && w != etaLast {
 				t.Fatal("Zeitraum", w, "nach", s)
 			}
-			if left := float64(50000-s) * 1.1; math.Abs(e.shown/left-1) > 0.1 {
+			if left := float64(50000-s) * 1.1; math.Abs(e.shown/left-1) > 0.18 { // 15 % der Anzeige
 				t.Fatal(s, e.shown, left)
 			}
 		}
@@ -190,5 +190,37 @@ func TestWrapUnit(t *testing.T) {
 	}
 	if l := wrapLines([]string{"Ein ganz normaler Satz ohne Punkte, aber mit 12345 Dateien und noch viel mehr Text dahinter"}, 50); len(l) != 3 {
 		t.Error(l)
+	}
+}
+
+// Bis 15 % Abweichung zählt die Anzeige nur herunter, darüber wird nachgestellt,
+// und in den letzten 5 Minuten gilt immer sofort das neu Gerechnete.
+func TestEtaThreshold(t *testing.T) {
+	t0 := time.Now()
+	run := func(rate, total, shown float64) (e etaEst, want float64) {
+		for s := range 301 { // gleiches Tempo, danach steht die Anzeige daneben
+			e.add(t0.Add(time.Duration(s)*time.Second), int64(float64(s)*rate), s, int64(total-float64(s)*rate), -1)
+		}
+		e.shown *= shown
+		first := e.shown
+		for s := 301; s <= 420; s++ {
+			e.add(t0.Add(time.Duration(s)*time.Second), int64(float64(s)*rate), s, int64(total-float64(s)*rate), -1)
+		}
+		return e, first - 120
+	}
+	for _, off := range []float64{0.92, 1.08} { // kleine Abweichung: unverändert weiterzählen
+		if e, want := run(10e6, 30000e6, off); math.Abs(e.shown-want) > 1 || e.pull {
+			t.Error(off, e.shown, want)
+		}
+	}
+	for _, off := range []float64{0.7, 1.4} { // große: nach zwei Minuten wieder richtig
+		if e, _ := run(10e6, 30000e6, off); math.Abs(e.shown/(2580*1.1)-1) > 0.03 {
+			t.Error(off, e.shown)
+		}
+	}
+	for _, off := range []float64{0.92, 1.08} { // letzte 5 Minuten: auch kleine sofort weg
+		if e, _ := run(10e6, 6000e6, off); math.Abs(e.shown/(180*(1+0.1*180/300))-1) > 0.01 {
+			t.Error(off, e.shown)
+		}
 	}
 }

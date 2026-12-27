@@ -14,7 +14,9 @@ import (
 // weiter verdoppelt bis 5 Stunden, immer an 6 Punkten in gleichem Abstand. Die
 // Flanke abwärts richtet sich nur nach der Menge, die noch fehlt, nicht nach der
 // Zeit: ab 100 MB 5 Minuten, gleichmäßig hinunter auf 30 s bei 10 MB (etaEnd).
-// Angezeigt wird ein Wert, der mit der Uhr herunterzählt und nur langsam nachzieht.
+// Angezeigt wird ein Wert, der mit der Uhr herunterzählt. Nachgestellt wird er erst,
+// wenn er mehr als 15 % daneben liegt. In den letzten 5 Minuten gilt immer sofort
+// das neu Gerechnete.
 
 type etaPoint struct {
 	t     float64 // Sekunden seit Beginn, ohne Pausen
@@ -35,6 +37,7 @@ type etaEst struct {
 	at     float64
 	calc   float64 // wann zuletzt neu gerechnet wurde
 	want   float64 // und was dabei herauskam
+	pull   bool    // Anzeige wird gerade nachgestellt
 	disp   int     // Sekunden, wie sie dastehen
 	told   []etaTold
 }
@@ -42,8 +45,11 @@ type etaEst struct {
 const (
 	etaFirst = 10.0 // erster Zeitraum; vorher gibt es keine Restzeit
 	etaLast  = 5 * 3600.0
-	etaDots  = 6  // Messpunkte je Zeitraum
-	etaStore = 30 // so fein wird der Verlauf aufgehoben: Abstand höchstens 1/30 des Alters
+	etaOff   = 0.15  // ab dieser Abweichung wird nachgestellt,
+	etaNear  = 0.02  // bis sie so klein ist
+	etaExact = 300.0 // letzte Sekunden, in denen immer voll korrigiert wird
+	etaDots  = 6     // Messpunkte je Zeitraum
+	etaStore = 30    // so fein wird der Verlauf aufgehoben: Abstand höchstens 1/30 des Alters
 )
 
 // etaEnd: so lang darf der Zeitraum höchstens noch sein, nach der Menge, die fehlt.
@@ -116,8 +122,14 @@ func (e *etaEst) add(now time.Time, bytes int64, files int, leftBytes int64, lef
 	dt := t - e.at
 	e.at = t
 	e.shown = max(e.shown-dt, 0)
-	// Gegen Ende schneller nachziehen, sonst bliebe die Abweichung stehen.
-	e.shown += (want - e.shown) * (1 - math.Exp(-dt/min(max(e.win/4, 5), max(want/4, 2))))
+	if min(want, e.shown) <= etaExact {
+		e.shown, e.pull = want, false
+	} else {
+		off := math.Abs(want-e.shown) / e.shown
+		if e.pull = off > etaOff || e.pull && off > etaNear; e.pull {
+			e.shown += (want - e.shown) * (1 - math.Exp(-dt/20)) // gleitet in etwa einer Minute hin
+		}
+	}
 	e.settle()
 }
 
