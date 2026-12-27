@@ -124,7 +124,7 @@ func TestDialogHelpAll(t *testing.T) {
 	if nField < 60 || nBtn < 60 || nInput < 15 || nList < 7 {
 		t.Error("zu wenig gefunden:", nField, nBtn, nInput, nList)
 	}
-	for _, x := range []string{"Einzeln wählen", "Liste ansehen", "Alle nach Regel", "Weiter", "Protokoll", "Archiv anlegen", "Archiv aktualisieren"} { // stehen in Variablen
+	for _, x := range []string{"Einzeln wählen", "Liste ansehen", "Alle nach Regel", "Weiter", "Protokoll", "Archiv anlegen", "Archiv aktualisieren", "Dateien zeigen", "START"} { // stehen in Variablen
 		used[x] = true
 	}
 	for k, h := range btnHelps {

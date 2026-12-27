@@ -106,6 +106,9 @@ type app struct {
 	jobReports      []jobReport
 	longWait        []longItem // zu lange Namen, bis alle Aufträge fertig sind
 	jobWake         chan struct{}
+	liveAt          time.Time // siehe live.go
+	liveNext        time.Time
+	liveDirs        []string // dorthin wird gerade vom Handy kopiert
 	driveMu         sync.Mutex
 	pendingDrives   []string
 	pendingArchives []archiveHit // Geräte mit vorhandenem Archiv -> „aktualisieren?"
@@ -331,6 +334,9 @@ func Run(s tcl.Screen) {
 		}
 		if key, ok := a.popPhoneTest(); ok { // Handy angesteckt
 			a.phonePlugged(key)
+			needDraw = true
+		}
+		if a.applyLive(time.Now()) {
 			needDraw = true
 		}
 		if a.applyMtpFresh() {
@@ -1158,6 +1164,18 @@ func (a *app) mouse(m *tcl.EventMouse) {
 	}
 	if leftDown && a.queueRow >= 0 && y == a.queueRow && x >= a.queueX { // Warteschlange auf-/zuklappen
 		a.queueOpen = !a.queueOpen
+		return
+	}
+	if row, ok := a.stripAt(x, y); ok { // Doppelklick auf die Leiste zeigt den Auftrag
+		if leftDown {
+			now := time.Now()
+			dbl := a.lastClickP == stripPane && a.lastClickK == row && now.Sub(a.lastClick) < 800*time.Millisecond
+			a.lastClick, a.lastClickK, a.lastClickP = now, row, stripPane
+			if dbl {
+				a.lastClickP = -9
+				a.stripOpen(row)
+			}
+		}
 		return
 	}
 	// Trennlinie oder Spaltenkopf angefasst (Kopf ohne Ziehen = sortieren)

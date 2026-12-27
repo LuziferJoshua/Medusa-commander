@@ -280,8 +280,16 @@ func TestSortPick(t *testing.T) {
 		return strings.Join(l, " "), f
 	}
 	for way := range 2 {
-		if g, f := run((&config{}).sortOffNow(), way, false); g != "a.jpg brief.pdf druck.gcode text.docx wuerfel.stl" || f.off != 3 || f.other != 1 {
+		if g, f := run((&config{}).sortOffNow(), way, false); g != "a.jpg brief.pdf druck.gcode text.docx wuerfel.stl" || f.off != 3 || f.other != 1 || !strings.Contains(f.text(), "\n3 Dateien bleiben liegen, weil ihre Art in der Auswahl aus ist: 1× Installationspakete, 1× Programmieren, 1× Schriften") {
 			t.Error(way, g, f.off, f.other)
+		}
+	}
+	_, f := run((&config{}).sortOffNow(), byKind, false)
+	for _, r := range f.rows() { // hinter jeder Zeile stehen ihre Dateien
+		if who := f.who[r.key]; len(who) != r.n {
+			t.Error(r.key, r.n, who)
+		} else if r.key == "off" && !strings.Contains(strings.Join(who, "|"), "Schriften: "+filepath.Join(src, "arial.ttf")) {
+			t.Error(who)
 		}
 	}
 	none := map[string]bool{}
@@ -310,7 +318,7 @@ func TestSortPick(t *testing.T) {
 
 // Jede Endung aus dem 3D-Druck landet auch dort und nicht bei einer anderen Art.
 func TestCadKinds(t *testing.T) {
-	for want, m := range map[string]map[string]bool{"3D-Druck & CAD": cadExt, kindDesign: designExt, kindCraft: craftExt, "Schriften": fontExt, kindAI: aiExt, kindMail: mailExt} {
+	for want, m := range map[string]map[string]bool{kindLoad: loadExt, "3D-Druck & CAD": cadExt, kindDesign: designExt, kindCraft: craftExt, "Schriften": fontExt, kindAI: aiExt, kindMail: mailExt} {
 		for x := range m {
 			if k := sortKindPC("teil" + x); k != want {
 				t.Error(x, k, want)

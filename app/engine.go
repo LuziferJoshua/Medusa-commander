@@ -360,6 +360,7 @@ func (j *job) worker(id int) {
 		case err == nil:
 			j.bytesOK.Add(f.size)
 			j.filesOK.Add(1)
+			live.add(f.dst, f.size, f.mtime)
 			j.plan.result(f, stNew, "")
 		case errors.Is(err, errStallRetry):
 			j.mu.Lock()

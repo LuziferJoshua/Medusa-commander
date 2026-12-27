@@ -91,6 +91,7 @@ func (a *app) busyLive(warn, hint string, width, rows int, key func(rune), fn fu
 		default:
 		}
 		a.applyMtpFresh()
+		a.readLive(time.Now())
 		a.draw()
 		t := text.Load().(liveText)
 		x, y, w := a.box(t.title, width, h, colDlg)

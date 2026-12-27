@@ -274,7 +274,32 @@ func (a *app) drawQueueStrip() {
 			a.queueRow = a.h - 1 - len(lines) + i
 		}
 		a.solid(a.w-w-2, a.h-1-len(lines)+i, " "+fit(l, w)+" ", colBlack, bg)
+		if i != fold {
+			a.tip(a.w-w-2, a.h-1-len(lines)+i, w+2, "Doppelklick zeigt den Auftrag mit allen Einzelheiten. Dort kann man ihn auch anhalten oder abbrechen.")
+		}
 	}
+}
+
+const stripPane = -7 // Doppelklick auf die Leiste, siehe lastClickP
+
+// stripAt: Zeile der Auftragsleiste unter der Maus.
+func (a *app) stripAt(x, y int) (row int, ok bool) {
+	top := int(stripY.Load())
+	if len(a.openTasks()) == 0 || top <= 0 || y < top || y >= a.h-1 || x < int(stripX.Load()) {
+		return 0, false
+	}
+	return y - top, true
+}
+
+// stripOpen: Die oberste Zeile ist der laufende Auftrag, sonst kommt die Warteschlange.
+func (a *app) stripOpen(row int) {
+	if l := a.openTasks(); row == 0 && len(l) > 0 {
+		if j := a.jobOf(l[0]); j != nil {
+			a.watch(j, l[0].verb)
+			return
+		}
+	}
+	a.queueView()
 }
 
 // queueView: die Warteschlange ansehen und steuern.

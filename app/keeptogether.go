@@ -101,6 +101,7 @@ var pcKinds = []struct {
 	{kindMail, mailExt},
 	{kindDesign, designExt},
 	{kindCraft, craftExt},
+	{kindLoad, loadExt},
 }
 
 // sortKindPC: wie sortKind, dazu die Arten vom PC. Einzelne Programme (.exe)

@@ -925,7 +925,7 @@ func (a *app) driveFoot(p *panel) string {
 	if total <= 0 {
 		return ""
 	}
-	name := strings.TrimRight(root, `\/`)
+	name := strings.TrimRight(root, `:\/`)
 	if x := lxOf(root); x != nil {
 		name = x.name
 	}

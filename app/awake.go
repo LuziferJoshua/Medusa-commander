@@ -185,7 +185,11 @@ func (a *app) awakeCopying(dirs ...string) (stop func()) {
 			go awakeKeep(awakeDisk{root, awakeCopy}, done, func() bool { return true })
 		}
 	}
-	return sync.OnceFunc(func() { close(done) })
+	a.liveDirs, a.liveNext = dirs, time.Now().Add(liveRead)
+	return sync.OnceFunc(func() {
+		a.liveDirs = nil
+		close(done)
+	})
 }
 
 // awakeMenu: „Festplatten im Leerlauf“ im Medusa-Menü.

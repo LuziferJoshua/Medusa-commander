@@ -25,7 +25,9 @@ var sortPicks = func() (l []sortPick) {
 	add("Laser, Plotter & CNC", kindCraft, ext("LightBurn", "EZCAD", "RDWorks", "xTool", "plt", "hpgl", "Silhouette Studio", "nc", "Vectric")+" Dazu Stickdateien wie dst und pes.")
 	add("Grafik & Design", kindDesign, ext("Illustrator", "Photoshop", "InDesign", "CorelDRAW", "Affinity", "GIMP", "svg", "eps")+" Auch Paletten, Pinsel und Farbprofile.")
 	add("BIOS & Firmware", kindFirm, ext("cap", "rom", "uf2", "hex", "fw")+" Für Mainboards, 3D-Drucker, Router und andere Geräte. Eine .bin zählt dazu, wenn Name, Ordner oder Inhalt darauf hinweisen.")
-	add("Archive", "Archive", ext("zip", "rar", "7z", "tar.gz"))
+	add("Archive", "Archive", ext("zip", "rar", "7z", "tar.gz")+" Archive in mehreren Teilen (part1.rar, r00, 7z.001), wie sie von Filehostern kommen, bleiben zusammen in einem Ordner.")
+	add("Download-Listen", kindLoad, ext("dlc", "ccf", "rsdf", "nzb", "torrent")+" Für JDownloader und andere Ladeprogramme. Halb geladene Dateien bleiben liegen. Anfangs aus.")
+	add("GitHub & Projekte", kindGit, "Geklonte Projekte, geladene ZIPs von GitHub, GitLab & Co. und eigene Programmier-Projekte. Jeder Ordner bleibt ganz, auch mit Bildern und Texten darin. Anfangs aus, dann bleiben die Ordner liegen, und die ZIPs kommen zu den Archiven.")
 	add("Installationspakete", "Installationsdateien", "Für Windows und Linux. "+ext("Setup-Programme (exe)", "msi", "deb", "rpm", "AppImage", "flatpak")+" Anfangs aus.")
 	add("Treiber", kindDrv, "Treiberpakete als ganze Ordner und Setup-Dateien, in deren Namen Treiber oder Driver steht. Ist ein Laufwerk mit Windows ganz ausgewählt, kommen auch die dort eingerichteten Treiber mit, nach Geräteart sortiert. Dazu legt Medusa „"+drvTool+"“ in den Ordner: Ein Doppelklick zeigt alle Treiber zum Abhaken und richtet sie ein. Gut für alte Rechner, deren Treiber es nirgends mehr gibt. Anfangs aus.")
 	add("Portable Programme", kindPort, "Ordner mit einem Programm, das ohne Setup läuft. Der ganze Ordner kommt mit und bleibt zusammen, auch Bilder und Texte darin. Anfangs aus.\n⚠ Nach dem Verschieben zeigen alte Verknüpfungen auf dem Desktop ins Leere.")
@@ -40,9 +42,9 @@ var sortPicks = func() (l []sortPick) {
 	return l
 }()
 
-// sortOffNow: die abgewählten Arten, anfangs Programme, Treiber, KI-Modelle, E-Mails, Schriften und Quelltexte.
+// sortOffNow: die abgewählten Arten, anfangs Projekte, Programme, Treiber, KI-Modelle, E-Mails, Schriften und Quelltexte.
 func (c *config) sortOffNow() map[string]bool {
-	off := map[string]bool{"Installationspakete": true, "Treiber": true, "Portable Programme": true, "KI-Modelle (LLM)": true, "E-Mails": true, "Schriften": true, "Programmieren": true}
+	off := map[string]bool{"Download-Listen": true, "GitHub & Projekte": true, "Installationspakete": true, "Treiber": true, "Portable Programme": true, "KI-Modelle (LLM)": true, "E-Mails": true, "Schriften": true, "Programmieren": true}
 	maps.Copy(off, c.SortOff) // was dort noch fehlt, ist eine neue Art
 	return off
 }
@@ -68,7 +70,7 @@ func (a *app) sortForm(other *bool) bool {
 		for _, k := range sortPicks {
 			off[k.label] = !(quick == 1 && media[k.label] || quick == 2 || quick == 3 && k.label == "Bilder")
 		}
-	}, "Setzt alle Arten auf einmal. Danach lässt sich jede einzeln umschalten. „eigene“ = alles außer Programmen, Treibern, KI-Modellen, E-Mails, Schriften und Programmier-Dateien."}}
+	}, "Setzt alle Arten auf einmal. Danach lässt sich jede einzeln umschalten. „eigene“ = alles außer Projekten, Programmen, Treibern, KI-Modellen, E-Mails, Schriften und Programmier-Dateien."}}
 	for _, k := range sortPicks {
 		fs = append(fs, field{k.label, func() string { return yes(!off[k.label]) }, func(int) { off[k.label] = !off[k.label] }, k.help})
 	}

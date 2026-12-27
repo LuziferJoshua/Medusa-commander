@@ -13,14 +13,15 @@ const (
 // btnHelps: „Knopf“ oder „Anfang des Fenstertitels|Knopf“. Endet ein Knopf mit
 // „(“, folgt noch ein Wert.
 var btnHelps = map[string]string{
-	"Abbrechen":  helpEsc,
-	"Schließen":  helpEsc,
-	"Später":     "Jetzt nicht. Medusa bietet es ein andermal wieder an.",
-	"OK":         "Schließt die Meldung.",
-	"Start":      helpTest,
-	"Testen":     helpTest,
-	"Protokoll":  "Zeigt die Liste aller Fehler und Pausen dieser Kopie.",
-	"Übertragen": "Kopiert die Dateien vom PC auf das Handy.\n⚠ Das Handy solange nicht abziehen, sonst fehlt am Ende etwas.",
+	"Dateien zeigen": "Zeigt zu jeder Zeile der Zusammenfassung die Dateien. Ein Klick auf die Zeile selbst geht auch.",
+	"Abbrechen":      helpEsc,
+	"Schließen":      helpEsc,
+	"Später":         "Jetzt nicht. Medusa bietet es ein andermal wieder an.",
+	"OK":             "Schließt die Meldung.",
+	"Start":          helpTest,
+	"Testen":         helpTest,
+	"Protokoll":      "Zeigt die Liste aller Fehler und Pausen dieser Kopie.",
+	"Übertragen":     "Kopiert die Dateien vom PC auf das Handy.\n⚠ Das Handy solange nicht abziehen, sonst fehlt am Ende etwas.",
 
 	"Vorschau-Speicher|Leeren":                         "Löscht alle gespeicherten Vorschaubilder. Deine eigenen Dateien bleiben unberührt, Medusa malt die Bilder bei Bedarf neu.",
 	"Vorschau-Speicher|Ausschalten und leeren":         "Löscht alle gespeicherten Vorschaubilder und legt keine neuen mehr auf der Platte ab. Die Vorschau gibt es weiterhin, sie dauert nur beim nächsten Mal wieder länger.",
@@ -167,6 +168,8 @@ var listHelps = map[string]string{
 	"Warteschlange":    "Doppelklick zeigt den Auftrag mit Fortschritt. Entf bricht ihn ab oder nimmt ihn aus der Liste.",
 	"Netzwerk":         "Doppelklick öffnet diesen Computer oder gemerkten Ordner. ★ = schon einmal geöffnet, mit Entf vergessen.",
 	"Zu lange Namen":   "Doppelklick auf den Namen öffnet das Feld für den neuen Namen. Danach erscheint daneben der Knopf Kopieren. Es wird immer nur eine Datei auf einmal kopiert, die nächsten warten.\n⚠ Beim Kopieren bekommt auch das Original den neuen Namen.",
+	"Welche Dateien?":  "Doppelklick zeigt die Dateien dazu.",
+	"Dateien: ":        "Diese Datei zählt zu der Zeile, die oben steht. Esc geht zurück.",
 	"Durchnummerieren": "In dieser Reihenfolge bekommen die Dateien ihre Nummern.",
 }
 

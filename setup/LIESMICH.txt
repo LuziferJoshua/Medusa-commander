@@ -122,6 +122,14 @@ SPEZIALFUNKTIONEN
     Installationspakete, portable Programme (der ganze Ordner bleibt
     zusammen), KI-Modelle (aus Ollama jedes in seinem Ordner), E-Mails
     samt Postfächern und Anlagen, Schriften und Programmier-Dateien.
+    Auch aus: GitHub & Projekte (ganze Ordner) und Download-Listen.
+  • Vor dem Start zeigt ein Klick auf eine Zeile der Zusammenfassung die
+    Dateien dazu, zum Beispiel was liegen bleibt.
+  • Beim Kopieren und Sortieren erscheinen neue Ordner und Dateien schon
+    währenddessen im Zielfenster.
+    Ein Doppelklick auf die gelbe Leiste unten zeigt den Auftrag.
+  • Archive in mehreren Teilen (part1.rar, r00, 7z.001) kommen beim
+    Sortieren zusammen in einen Ordner.
   • Treiber (anfangs aus): Medusa sammelt Treiberpakete, auch die aus
     einem ganz ausgewählten Windows-Laufwerk, und legt „Treiber
     installieren.cmd“ dazu. Ein Doppelklick zeigt alle mit Häkchen.

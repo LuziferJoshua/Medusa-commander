@@ -165,6 +165,13 @@ func wordWrap(l string, most int) (out []string) {
 
 // choose: Meldung mit Schaltflächen; -1 bei Esc.
 func (a *app) choose(title, text string, danger bool, buttons ...string) int {
+	return a.chooseLinks(title, text, danger, nil, buttons...)
+}
+
+const chooseLink = 1000 // ab hier meldet chooseLinks die angeklickte Zeile des Textes
+
+// chooseLinks: links nennt die Zeilen von text, die man anklicken kann.
+func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, buttons ...string) int {
 	sel := 0
 	prevBtn := tcl.Button1 | tcl.ButtonSecondary // öffnender Klick zählt nicht
 	bg := colDlg
@@ -172,9 +179,10 @@ func (a *app) choose(title, text string, danger bool, buttons ...string) int {
 		bg = colRed
 	}
 	var lines []string
-	for _, l := range strings.Split(text, "\n") {
+	var from []int // Zeile im Fenster → Zeile im Text
+	for n, l := range strings.Split(text, "\n") {
 		for _, p := range wordWrap(l, max(min(a.w-8, 76), 10)) {
-			lines = append(lines, p)
+			lines, from = append(lines, p), append(from, n)
 		}
 	}
 	w := 0
@@ -187,6 +195,12 @@ func (a *app) choose(title, text string, danger bool, buttons ...string) int {
 		w = max(w, 40)
 	}
 	scroll := func(d int) { off = clamp(off+d, 0, hidden) }
+	linkAt := func(i int) int { // Zeile im Fenster → anklickbare Zeile im Text oder -1
+		if i < 0 || i >= len(all)-hidden || !links[from[i+off]] {
+			return -1
+		}
+		return from[i+off]
+	}
 	bw := 0
 	for _, b := range buttons {
 		bw += runewidth.StringWidth(b) + 6
@@ -201,7 +215,12 @@ func (a *app) choose(title, text string, danger bool, buttons ...string) int {
 		a.draw()
 		x, y, iw := a.box(title, w, len(lines)+5, bg)
 		for i, l := range lines {
-			a.solid(x, y+1+i, fit(l, iw), colDlgTx, bg)
+			fg := colDlgTx
+			if n := linkAt(i); n >= 0 {
+				fg = colMark
+				a.tip(x, y+1+i, iw, "Ein Klick zeigt die Dateien dazu.")
+			}
+			a.solid(x, y+1+i, fit(l, iw), fg, bg)
 		}
 		by := y + len(lines) + 2
 		bx := x + (iw-bw)/2
@@ -241,8 +260,12 @@ func (a *app) choose(title, text string, danger bool, buttons ...string) int {
 		case *tcl.EventMouse:
 			mx, my := ev.Position()
 			btn := ev.Buttons()
+			press1 := btn&tcl.Button1 != 0 && prevBtn&tcl.Button1 == 0
 			press2 := btn&tcl.ButtonSecondary != 0 && prevBtn&tcl.ButtonSecondary == 0
 			prevBtn = btn
+			if n := linkAt(my - y - 1); press1 && n >= 0 && mx >= x && mx < x+iw {
+				return chooseLink + n
+			}
 			if btn&tcl.WheelUp != 0 {
 				scroll(-3)
 			}
