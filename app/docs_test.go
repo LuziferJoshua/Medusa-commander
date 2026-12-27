@@ -247,7 +247,7 @@ func TestTileCache(t *testing.T) {
 				}
 			}
 			tileCache.Unlock()
-			if img, ok := TilePicture(first, edge); ok && n == len(l) {
+			if img, ok := TilePicture(first, edge, tileStamp(&p.entries[0])); ok && n == len(l) {
 				return img
 			}
 			a.tileStock(p)
@@ -260,7 +260,7 @@ func TestTileCache(t *testing.T) {
 	if m := max(small.Rect.Dx(), small.Rect.Dy()); m != 160 {
 		t.Error(m)
 	}
-	if img, ok := TilePicture(first, 400); ok || img != small { // bis das größere da ist, bleibt das alte
+	if img, ok := TilePicture(first, 400, tileStamp(&p.entries[0])); ok || img != small { // bis das größere da ist, bleibt das alte
 		t.Error("beim Zoomen leer")
 	}
 	big := wait(480)

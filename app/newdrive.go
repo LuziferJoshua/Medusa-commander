@@ -13,10 +13,15 @@ import (
 // bekannten. Während kopiert wird, fragt es nicht (siehe plugin.go).
 func (a *app) watchDrives() {
 	seen := map[string]bool{}
+	var roots []string
 	for _, d := range listDrives() {
+		if d.kind == "Wechsel" || d.kind == "Fest" || d.kind == "CD/DVD" || lxIs(d.root) {
+			roots = append(roots, d.root)
+		}
 		seen[d.root] = true // Startzustand: vorhandene Laufwerke nicht abfragen
 	}
 	awakeApply(quietDrives())
+	go thumbs.sweep(roots)
 	n := 0
 	phones := plugWatch{}
 	var copied time.Time
@@ -65,6 +70,7 @@ func (a *app) watchDrives() {
 				changed = true
 			}
 		}
+		thumbs.present(live, time.Now())
 		// Hat sich die Geräteliste geändert (z. B. ein Handy asynchron erkannt),
 		// die Ansicht auffrischen, damit es sofort erscheint/verschwindet.
 		if changed {

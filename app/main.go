@@ -92,7 +92,11 @@ type app struct {
 	clickLock       time.Time // nach Doppelklick kurz keine Klicks annehmen
 	fakeHover       bool
 	drives          []driveInfo
+	diskMu          sync.Mutex
 	diskByRoot      map[string]diskInfo
+	diskLooks       map[string]*diskLook // Platten, die noch nicht geantwortet haben
+	lateDirs        chan lateDir         // beim Start zu langsame Ordner
+	lateWait        [2]lateDir           // auf die Medusa noch wartet
 	jobsMu          sync.Mutex
 	jobs            []*task
 	jobReports      []jobReport
@@ -164,6 +168,7 @@ func Run(s tcl.Screen) {
 	defer s.Fini()
 	CrashStep("Einstellungen lesen")
 	a := &app{s: s, cfg: loadConfig(), diskByRoot: map[string]diskInfo{}, jobWake: make(chan struct{}, 1)}
+	thumbOff.Store(a.cfg.NoThumbDisk)
 	adbUserOff.Store(a.cfg.NoAdb)
 	adbPrioWant.Store(int32(a.cfg.adbPrio()))
 	adbShowMtp.Store(a.cfg.AdbMtp)
@@ -176,7 +181,7 @@ func Run(s tcl.Screen) {
 	}
 	wd, _ := os.Getwd()
 	for i := range a.p { // vor allem, was nebenher läuft
-		a.p[i] = &panel{sort: "name", path: wd, disks: a.driveDisk, facts: a.driveFacts}
+		a.p[i] = &panel{sort: "name", path: wd, disks: a.driveDiskSoon, facts: a.driveFacts}
 	}
 	instance = a
 	a.work = a.cfg.Work
@@ -217,15 +222,23 @@ func Run(s tcl.Screen) {
 	s.EnableMouse(tcl.MouseButtonEvents | tcl.MouseMotionEvents)
 	a.resize(nil)
 	CrashStep("Ordner öffnen")
-	for i, p := range []string{a.cfg.Left, a.cfg.Right} {
-		if p == "" || !a.netStart(p) || a.p[i].load(p, "") != nil {
-			if a.p[i].load(wd, "") != nil {
-				a.p[i].load(filepath.VolumeName(wd)+string(filepath.Separator), "")
-			}
+	driveSeen.onLate(a.queueDevRefresh)
+	lx.mu.Lock()
+	lx.news = a.queueDevRefresh
+	lx.mu.Unlock()
+	ready := a.startNote("Medusa öffnet die letzten Ordner …")
+	a.startDirs([2]string{a.cfg.Left, a.cfg.Right}, wd)
+	ready()
+	CrashStep("Laufwerke")
+	ready = a.startNote("Medusa sieht nach den Laufwerken …")
+	a.drives = listDrives()
+	a.startDisks(a.drives, startWait)
+	ready()
+	for i, p := range a.p {
+		if p.path == computerPath {
+			a.p[i].loadComputer(a.drives, "")
 		}
 	}
-	CrashStep("Laufwerke")
-	a.drives = listDrives()
 	for i, t := range []bool{a.cfg.TreeL, a.cfg.TreeR} {
 		if t {
 			a.p[i].toggleTree(a.drives)
@@ -318,6 +331,9 @@ func Run(s tcl.Screen) {
 		if a.applyMtpFresh() {
 			needDraw = true
 		}
+		if a.popLateDir() {
+			needDraw = true
+		}
 		if a.popDevRefresh() { // Geräteordner im Hintergrund aktualisiert
 			a.reload()
 			needDraw = true
@@ -359,10 +375,11 @@ func Run(s tcl.Screen) {
 	}
 	phonePv.clean()
 	defHeld.flush()
-	a.cfg.Left, a.cfg.Right = a.p[0].path, a.p[1].path
+	a.cfg.Left, a.cfg.Right = a.lastDir(0), a.lastDir(1)
 	a.cfg.Work = a.work
 	a.cfg.TreeL, a.cfg.TreeR = a.p[0].tree, a.p[1].tree
 	a.cfg.save()
+	thumbs.save()
 	lxSync()
 }
 
@@ -436,6 +453,10 @@ func (a *app) draw() {
 	if !a.hidden {
 		a.drawPanel(0)
 		a.drawPanel(1)
+		a.drawLate()
+	}
+	if a.hidden || !a.p[0].thumbs && !a.p[1].thumbs {
+		tileRest()
 	}
 	pw := a.promptW()
 	a.ghost(0, a.h-2, a.prompt(), colText)
@@ -488,11 +509,18 @@ func (a *app) reload() {
 	for _, d := range a.drives {
 		here[strings.ToUpper(filepath.VolumeName(d.root))] = true
 	}
+	a.diskMu.Lock()
 	for k := range a.diskByRoot { // abgezogen: Unter dem Buchstaben kann gleich etwas anderes stecken
 		if !here[strings.ToUpper(filepath.VolumeName(k))] {
 			delete(a.diskByRoot, k)
 		}
 	}
+	for k := range a.diskLooks {
+		if !here[strings.ToUpper(filepath.VolumeName(k))] {
+			delete(a.diskLooks, k)
+		}
+	}
+	a.diskMu.Unlock()
 	for _, p := range a.p {
 		f := ""
 		if e := p.current(); e != nil {
@@ -573,6 +601,15 @@ func (a *app) enter(p *panel, path, focus string) {
 	}
 	if err != nil {
 		*p = old
+		if !lxIs(clean) && !isDevicePath(clean) {
+			if x := lxLetter(clean); x != nil {
+				a.enter(p, x.root(), "")
+				return
+			}
+		}
+		if isUnknownFS(err) {
+			err = fmt.Errorf("Windows kann %s nicht lesen: Es kennt das Dateisystem darauf nicht.\n\nVielleicht ist es eine Linux-Partition, oder das Laufwerk ist verschlüsselt.\nLinux-Partitionen zeigt Medusa als eigenes Laufwerk mit „»“ an, sobald sie\neingelesen sind. Bitte nicht formatieren, sonst sind die Dateien darauf weg!", filepath.VolumeName(clean))
+		}
 		a.fault(err)
 	}
 }
@@ -1175,7 +1212,7 @@ func (a *app) driveMenu(i int) {
 		if d.total > 0 {
 			size = human(d.free) + " frei von " + human(d.total)
 		}
-		tag := cmp.Or(driveTag(d, a.driveDisk), d.kind)
+		tag := cmp.Or(driveTag(d, a.driveDiskSoon), d.kind)
 		if v := volOf(d.root); d.kind != "Netz" && v.fs != "" && v.fs != "NTFS" {
 			tag += " " + v.title()
 		}
@@ -1272,6 +1309,9 @@ func (a *app) remove() {
 		gone, err := deleteChecked(paths, del)
 		idxPatchMu.Unlock()
 		indexGone(gone)
+		if thumbs.forget(gone); len(gone) > 0 {
+			tileForget()
+		}
 		return err
 	})
 	a.reload()
@@ -1626,6 +1666,7 @@ func (a *app) medusaItems() []item {
 		{"Beim Löschen: " + delModeText(a.cfg.DelMode) + " – umschalten", "", func() { a.cfg.DelMode = (a.cfg.DelMode + 1) % delModes; a.cfg.save() }},
 		{"Hintergrund: " + a.bgText() + " – umschalten", "", a.cycleBg},
 		{"Vorschau für Audiodateien: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoAudioPrev] + " – umschalten", "", func() { a.cfg.NoAudioPrev = !a.cfg.NoAudioPrev; a.cfg.save() }},
+		{"Vorschau-Speicher auf der Platte ...", "", a.thumbMenu},
 		{"Videovorschau mit Ton: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoVideoSound] + " – umschalten", "", a.toggleSound},
 		{"Laufwerke vorab durchsuchen (★ Bilder …): " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoIndex] + " – umschalten", "", a.toggleIndex},
 		{"Festplatten im Leerlauf: Drehzahl und Köpfe ...", "", a.awakeMenu},
@@ -1805,12 +1846,13 @@ func Quit() {
 func ExitNow() {
 	if instance != nil {
 		if instance.devSeen.Load() != nil { // Start abgeschlossen, sonst stünde dort noch der Arbeitsordner
-			instance.cfg.Left, instance.cfg.Right = instance.p[0].path, instance.p[1].path
+			instance.cfg.Left, instance.cfg.Right = instance.lastDir(0), instance.lastDir(1)
 			instance.cfg.TreeL, instance.cfg.TreeR = instance.p[0].tree, instance.p[1].tree
 		}
 		instance.cfg.Work = instance.work
 		instance.cfg.save()
 	}
+	thumbs.save()
 	lxSync()
 	CrashDone()
 	os.Exit(0)

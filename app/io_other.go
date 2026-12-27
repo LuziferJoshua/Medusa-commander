@@ -265,6 +265,8 @@ func writable(path string) bool {
 	return err == nil && st.Mode()&0o200 != 0
 }
 
+func driveKind(string) string { return "Fest" }
+
 func diskPower(int) (powerState, error) { return 0, errNoPower }
 func diskOps(int) (int64, bool, bool)   { return 0, false, false }
 
@@ -282,3 +284,9 @@ func measureAccess(string) (float64, bool) {
 	ms, _ := strconv.ParseFloat(os.Getenv("MEDUSA_DEMOACCESS"), 64)
 	return ms, ms > 0
 }
+
+func isVault(string) bool { return false }
+
+func volumeAt(string) (disk int, off int64, ok bool) { return 0, 0, false }
+
+func isUnknownFS(error) bool { return false }

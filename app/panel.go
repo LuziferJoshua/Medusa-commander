@@ -153,9 +153,9 @@ func (a *app) driveFacts(d driveInfo) (f driveFacts) {
 	case "Netz", "CD/DVD":
 		return driveFacts{tag: driveTag(d, nil)}
 	}
-	in := a.driveDisk(d.root)
+	in := a.driveDiskSoon(d.root)
 	m := measOf(in.key)
-	return driveFacts{driveTag(d, a.driveDisk), in.connText(), m.topR, m.topW}
+	return driveFacts{driveTag(d, a.driveDiskSoon), in.connText(), m.topR, m.topW}
 }
 
 // adbConn: Anschluss eines Handys mit USB-Debugging.

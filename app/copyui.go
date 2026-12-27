@@ -786,11 +786,14 @@ func (a *app) startTest() {
 		on         bool
 	}
 	var cs []cand
-	for _, d := range listDrives() {
+	for _, d := range a.drives {
 		if !(d.kind == "Fest" && d.free >= 2<<30 || d.kind == ramDisk && d.free > 1<<30) {
 			continue
 		}
-		in := inspectDisk(d.root)
+		in := a.driveDiskSoon(d.root)
+		if in.key == "" { // schläft oder ist beschäftigt: Der Start wartet nicht darauf
+			continue
+		}
 		_, known := a.cfg.Profiles[in.key]
 		if known && a.cfg.StartTest == startTestNew {
 			continue

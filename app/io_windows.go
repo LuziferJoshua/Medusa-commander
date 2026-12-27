@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -300,23 +301,32 @@ func listDrives() []driveInfo { return drivesNow(false) }
 // quietDrives: dasselbe für den Hintergrund, ohne eine Festplatte zu wecken.
 func quietDrives() []driveInfo { return drivesNow(true) }
 
-var driveSeen driveMemo
-
 func drivesNow(quiet bool) []driveInfo {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
 		return nil
 	}
-	var out []driveInfo
+	var all [26]*driveInfo
+	var wg sync.WaitGroup
 	for i := range 26 {
 		if mask&(1<<i) == 0 {
 			continue
 		}
 		root := string(rune('A'+i)) + `:\`
-		if d, ok := driveSeen.get(root, dosDevice(root), quiet, func() (driveInfo, bool) { return askDrive(root) }); ok {
-			out = append(out, d)
+		wg.Go(func() { // alle zugleich, sonst addieren sich die Wartezeiten
+			if d, ok := driveSeen.get(root, dosDevice(root), quiet, func() (driveInfo, bool) { return askDrive(root) }); ok {
+				all[i] = &d
+			}
+		})
+	}
+	wg.Wait()
+	var out []driveInfo
+	for _, d := range all {
+		if d != nil {
+			out = append(out, *d)
 		}
 	}
+	lxLetters(out)
 	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // Handys/Tablets: MTP und USB-Debugging
 	out = append(out, lxDrives(quiet)...)                         // Linux-Partitionen
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice (Apple)
@@ -324,23 +334,27 @@ func drivesNow(quiet bool) []driveInfo {
 }
 
 // askDrive fragt das Laufwerk selbst. ok=false: gehört nicht in die Liste.
-func askDrive(root string) (driveInfo, bool) {
+// driveKind: die Art laut Windows, ohne das Laufwerk anzufassen.
+func driveKind(root string) string {
 	p, _ := windows.UTF16PtrFromString(root)
-	d := driveInfo{root: root}
 	switch windows.GetDriveType(p) {
 	case windows.DRIVE_REMOVABLE:
-		d.kind = "Wechsel"
+		return "Wechsel"
 	case windows.DRIVE_FIXED:
-		d.kind = "Fest"
+		return "Fest"
 	case windows.DRIVE_REMOTE:
-		d.kind = "Netz"
+		return "Netz"
 	case windows.DRIVE_CDROM:
-		d.kind = "CD/DVD"
+		return "CD/DVD"
 	case windows.DRIVE_RAMDISK:
-		d.kind = ramDisk
-	default:
-		d.kind = "?"
+		return ramDisk
 	}
+	return "?"
+}
+
+func askDrive(root string) (driveInfo, bool) {
+	p, _ := windows.UTF16PtrFromString(root)
+	d := driveInfo{root: root, kind: driveKind(root)}
 	if d.kind != "Netz" { // nicht erreichbare Netzlaufwerke würden blockieren
 		var label [260]uint16
 		if windows.GetVolumeInformation(p, &label[0], 260, nil, nil, nil, nil, 0) == nil {
@@ -355,7 +369,7 @@ func askDrive(root string) (driveInfo, bool) {
 		if d.kind == "Wechsel" { // leerer Kartenleser
 			return d, false
 		}
-		d.label = "(nicht formatiert)" // zum Beispiel eine frische RAM-Disk
+		d.label = notFormatted // zum Beispiel eine frische RAM-Disk
 	}
 	return d, true
 }
@@ -931,3 +945,40 @@ func isLocalDisk(root string) bool {
 	t := windows.GetDriveType(p)
 	return t == windows.DRIVE_FIXED || t == windows.DRIVE_REMOVABLE
 }
+
+// isVault: ein geöffneter VeraCrypt- oder TrueCrypt-Container.
+func isVault(root string) bool {
+	dev := strings.ToLower(dosDevice(root))
+	return strings.Contains(dev, "veracrypt") || strings.Contains(dev, "truecrypt")
+}
+
+// volumeAt: auf welcher Platte und ab welcher Stelle ein Laufwerk liegt. Das weiß Windows,
+// ohne die Platte zu fragen.
+func volumeAt(root string) (disk int, off int64, ok bool) {
+	vol := filepath.VolumeName(root)
+	if len(vol) != 2 {
+		return 0, 0, false
+	}
+	name, _ := windows.UTF16PtrFromString(`\\.\` + vol)
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return 0, 0, false
+	}
+	defer windows.CloseHandle(h)
+	var x struct {
+		count uint32
+		_     uint32
+		disk  uint32
+		_     uint32
+		off   int64
+		size  int64
+	}
+	var n uint32
+	const ioctlExtents = 0x560000 // IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS
+	if windows.DeviceIoControl(h, ioctlExtents, nil, 0, (*byte)(unsafe.Pointer(&x)), uint32(unsafe.Sizeof(x)), &n, nil) != nil || x.count != 1 {
+		return 0, 0, false
+	}
+	return int(x.disk), x.off, true
+}
+
+func isUnknownFS(err error) bool { return errors.Is(err, windows.ERROR_UNRECOGNIZED_VOLUME) }

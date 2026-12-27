@@ -22,6 +22,9 @@ var btnHelps = map[string]string{
 	"Protokoll":  "Zeigt die Liste aller Fehler und Pausen dieser Kopie.",
 	"Übertragen": "Kopiert die Dateien vom PC auf das Handy.\n⚠ Das Handy solange nicht abziehen, sonst fehlt am Ende etwas.",
 
+	"Vorschau-Speicher|Leeren":                         "Löscht alle gespeicherten Vorschaubilder. Deine eigenen Dateien bleiben unberührt, Medusa malt die Bilder bei Bedarf neu.",
+	"Vorschau-Speicher|Ausschalten und leeren":         "Löscht alle gespeicherten Vorschaubilder und legt keine neuen mehr auf der Platte ab. Die Vorschau gibt es weiterhin, sie dauert nur beim nächsten Mal wieder länger.",
+	"Vorschau-Speicher|Einschalten":                    "Fertige Vorschaubilder bleiben ab jetzt auf der Platte und sind beim nächsten Mal sofort da.",
 	"Medusa Commander|Ja":                              "Beendet das Programm ganz, auch unten im Infobereich.\n⚠ Laufende und wartende Aufträge werden abgebrochen. Beim nächsten Start desselben Auftrags macht Medusa dort weiter.",
 	"Medusa Commander|Nein":                            "Medusa bleibt offen, alles läuft weiter.",
 	"Löschen|In den Papierkorb":                        "Verschiebt das Markierte in den Papierkorb, bei Ordnern mit allem darin. Von dort lässt es sich zurückholen. Der Platz wird erst frei, wenn du den Papierkorb leerst.",

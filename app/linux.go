@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,8 +47,10 @@ type lxPart struct {
 	no    int // Nummer der Partition, 0 = Platte ohne Aufteilung
 	size  int64
 	fs    *extFS
-	err   error // warum sie nicht lesbar ist
-	sys   int   // 1 = darauf liegt ein Linux-System, 2 = nicht, 0 = noch nicht nachgesehen
+	err   error         // warum sie nicht lesbar ist
+	off   int64         // wo sie auf der Platte beginnt
+	read  *atomic.Int64 // wird noch gelesen, so weit ist sie. nil = fertig
+	sys   int           // 1 = darauf liegt ein Linux-System, 2 = nicht, 0 = noch nicht nachgesehen
 }
 
 var lx struct {
@@ -58,6 +62,9 @@ var lx struct {
 	busy    sync.Mutex // während die Platten gelesen werden
 	sigs    map[int]string
 	found   map[int][]*lxPart
+	again   time.Time   // dann nach einem Lesefehler noch einmal versuchen
+	tries   map[int]int // so oft schon, je Platte
+	news    func()      // eine Partition ist dazugekommen oder fertig gelesen
 }
 
 var lxPlugged = lxDevices // im Test ersetzt
@@ -98,7 +105,8 @@ func lxLook(quiet bool) []*lxPart {
 		if now != lx.plugged {
 			lx.plugged, lx.since = now, time.Now()
 		}
-		if !quiet || now == "" || time.Since(lx.since) < plugReady {
+		if !quiet || now == "" || time.Since(lx.since) < plugReady || !lx.again.IsZero() && time.Now().After(lx.again) {
+			lx.again = time.Time{}
 			go func() {
 				if lx.busy.TryLock() {
 					lxScan(lxDisks())
@@ -119,23 +127,78 @@ func lxPlug() {
 
 func lxScan(disks []lxDisk) {
 	if lx.sigs == nil {
-		lx.sigs, lx.found = map[int]string{}, map[int][]*lxPart{}
+		lx.sigs, lx.found, lx.tries = map[int]string{}, map[int][]*lxPart{}, map[int]int{}
 	}
 	here := map[int]bool{}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	t0 := time.Now()
 	for _, d := range disks {
 		here[d.number] = true
-		if lx.sigs[d.number] != d.sig {
-			lx.sigs[d.number], lx.found[d.number] = d.sig, lxRead(d)
+		mu.Lock()
+		fresh := lx.sigs[d.number] != d.sig
+		lx.sigs[d.number] = d.sig
+		mu.Unlock()
+		if fresh {
+			wg.Go(func() { // zugleich: Eine schlafende Platte hält die anderen nicht auf
+				seen := &lxFaults{r: d.dev}
+				d.dev = seen
+				l := lxRead(d, func(l []*lxPart) { // schon einmal zeigen, was gerade gelesen wird
+					mu.Lock()
+					lx.found[d.number] = l
+					lxPublish()
+					mu.Unlock()
+				})
+				slowDrive("Aufteilung Platte", fmt.Sprint(d.number), t0)
+				mu.Lock()
+				defer mu.Unlock()
+				lx.found[d.number] = l
+				if !seen.bad.Load() || !slices.ContainsFunc(l, func(p *lxPart) bool { return p.fs == nil }) && len(l) > 0 {
+					delete(lx.tries, d.number)
+				} else if lx.tries[d.number]++; lx.tries[d.number] <= 5 { // läuft vielleicht noch an, oder das USB-Kabel wackelt
+					devLog("Platte %d: Aufteilung nicht lesbar, Versuch %d: %v", d.number, lx.tries[d.number], seen.err())
+					delete(lx.sigs, d.number)
+					lx.mu.Lock()
+					lx.again = time.Now().Add(time.Duration(lx.tries[d.number]) * 10 * time.Second)
+					lx.mu.Unlock()
+				}
+			})
 		}
 	}
-	var all []*lxPart
+	wg.Wait()
 	for n := range lx.found {
 		if !here[n] {
 			delete(lx.found, n)
 			delete(lx.sigs, n)
-		} else {
-			all = append(all, lx.found[n]...)
+			delete(lx.tries, n)
 		}
+	}
+	lxPublish()
+}
+
+// lxFaults merkt sich, ob beim Lesen ein Fehler auftrat.
+type lxFaults struct {
+	r   io.ReaderAt
+	bad atomic.Bool
+	e   atomic.Value
+}
+
+func (f *lxFaults) ReadAt(p []byte, off int64) (int, error) {
+	n, err := f.r.ReadAt(p, off)
+	if err != nil && err != io.EOF {
+		f.e.Store(err.Error())
+		f.bad.Store(true)
+	}
+	return n, err
+}
+
+func (f *lxFaults) err() string { s, _ := f.e.Load().(string); return s }
+
+// lxPublish macht aus dem, was auf den Platten gefunden wurde, die Liste der Partitionen.
+func lxPublish() {
+	var all []*lxPart
+	for _, l := range lx.found {
+		all = append(all, l...)
 	}
 	slices.SortFunc(all, func(a, b *lxPart) int { return (a.disk.number-b.disk.number)*1000 + a.no - b.no })
 	used := map[string]bool{}
@@ -152,8 +215,19 @@ func lxScan(disks []lxDisk) {
 		all[i] = &q
 	}
 	lx.mu.Lock()
+	what := func(l []*lxPart) (s string) {
+		for _, p := range l {
+			s += fmt.Sprint(p.name, p.read != nil, "|")
+		}
+		return s
+	}
+	news := what(all) != what(lx.parts)
 	lx.parts = all
+	tell := lx.news
 	lx.mu.Unlock()
+	if news && tell != nil {
+		tell()
+	}
 }
 
 type lxSlice struct {
@@ -227,22 +301,80 @@ func lxTable(d lxDisk) (out []lxSlice) {
 	return out
 }
 
+var lxShow = time.Second // dauert es länger, erscheint die Partition schon vorher in der Liste
+
+// lxReading: Die Partition ist erkannt, ihr Journal wird noch gelesen.
+type lxReading struct{ n *atomic.Int64 }
+
+func (r lxReading) Error() string {
+	return fmt.Sprintf("Diese Linux-Partition wird noch eingelesen (%s bisher). Sie wurde zuletzt nicht sauber abgemeldet, darum geht Medusa zuerst ihr Änderungsprotokoll durch. Gleich ist sie da.", human(r.n.Load()))
+}
+
+var lxVolume = volumeAt // im Test ersetzt
+
+// lxLetter: Zeigt dieser Laufwerksbuchstabe auf eine Linux-Partition? Windows vergibt
+// manchmal einen, kann sie aber nicht lesen und bietet dann an, sie zu formatieren.
+func lxLetter(root string) *lxPart {
+	disk, off, ok := lxVolume(root)
+	if !ok {
+		return nil
+	}
+	lx.mu.Lock()
+	defer lx.mu.Unlock()
+	for _, p := range lx.parts {
+		if p.disk.number == disk && p.off == off {
+			return p
+		}
+	}
+	return nil
+}
+
+const notFormatted = "(nicht formatiert)"
+
+// lxLetters nennt solche Buchstaben beim richtigen Namen.
+func lxLetters(l []driveInfo) {
+	for i := range l {
+		if d := &l[i]; d.label == notFormatted {
+			if p := lxLetter(d.root); p != nil {
+				d.label = "Linux: " + cmp.Or(p.label, p.kind)
+			}
+		}
+	}
+}
+
 // lxRead sucht auf einer Platte nach Linux-Partitionen.
-func lxRead(d lxDisk) (out []*lxPart) {
+func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart) {
 	list := lxTable(d)
 	if len(list) == 0 {
 		list = []lxSlice{{0, 0, d.size}}
 	}
 	for _, s := range list {
-		p := &lxPart{disk: d, no: s.no, size: s.size}
+		p := &lxPart{disk: d, no: s.no, size: s.size, off: s.off}
 		r := io.NewSectionReader(d.dev, s.off, s.size)
 		kind, why, off := lxOther(r)
 		if kind == "Windows" || kind == "" && why != "" {
 			continue
 		}
 		if kind == "" {
-			e, err := extOpen(io.NewSectionReader(d.dev, s.off+off, s.size-off))
-			if errors.Is(err, errNoExt) || err != nil && e == nil && isDefect(err) {
+			dev := io.NewSectionReader(d.dev, s.off+off, s.size-off)
+			label, ok := extPeek(dev)
+			n := new(atomic.Int64)
+			var mu sync.Mutex
+			over := false
+			t := time.AfterFunc(lxShow, func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if q := *p; ok && !over {
+					q.kind, q.label, q.read, q.err = "ext", label, n, lxReading{n}
+					show(append(slices.Clone(out), &q))
+				}
+			})
+			e, err := extOpenShow(dev, n)
+			mu.Lock()
+			over = true
+			mu.Unlock()
+			t.Stop()
+			if errors.Is(err, errNoExt) || err != nil && !ok {
 				continue
 			}
 			if p.kind, p.err = "ext", err; err == nil {
@@ -314,6 +446,9 @@ func lxDrives(quiet bool) (out []driveInfo) {
 		}
 		if p.fs != nil {
 			d.free = p.fs.free.Load()
+		}
+		if p.read != nil {
+			d.label += " (wird gelesen)"
 		}
 		out = append(out, d)
 	}
@@ -619,7 +754,11 @@ const lxSmall = 64 << 10 // so klein sind die Stücke beim zweiten Versuch
 var lxWait = []time.Duration{200 * time.Millisecond, time.Second, 2 * time.Second}
 
 func (d lxRetry) ReadAt(p []byte, off int64) (int, error) {
+	t0 := time.Now()
 	n, err := d.r.ReadAt(p, off)
+	if w := time.Since(t0); w > 3*time.Second {
+		devLog("Platte %d: Lesen bei %d dauerte %.1f s", d.number, off, w.Seconds())
+	}
 	if err == nil || err == io.EOF || isGone(err) {
 		return n, err
 	}

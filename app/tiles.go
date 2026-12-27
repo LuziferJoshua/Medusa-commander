@@ -86,7 +86,8 @@ type Tile struct {
 	NameH      int     // Zeilen für den Namen, ganz unten
 	Font       float64 // Schriftgröße im Vergleich zu den Listen
 	Fg, Bg     tcl.Color
-	Solid      bool // Name auf farbigem Grund (Cursor)
+	Solid      bool  // Name auf farbigem Grund (Cursor)
+	Stamp      int64 // Zeit und Größe der Datei: anders = überschrieben
 }
 
 var (
@@ -215,7 +216,7 @@ func (a *app) drawThumbs(i int) {
 		}
 		t.Pic = t.H - t.NameH
 		if full := p.full(*e); !e.dir && !e.up && (isImage(e.name) || isDoc(e.name)) && !isDevicePath(p.path) && a.previewOK(full) {
-			t.Path = full
+			t.Path, t.Stamp = full, tileStamp(e)
 		}
 		for cy := t.Y; cy < t.Y+t.H; cy++ {
 			for cx := t.X; cx < t.X+t.W; cx++ {
@@ -237,7 +238,9 @@ func (a *app) drawThumbs(i int) {
 		}
 		a.tiles = append(a.tiles, t)
 	}
-	a.tileStock(p)
+	if i == a.act || !a.p[a.act].thumbs {
+		a.tileStock(p)
+	}
 	if p.top > 0 {
 		a.ghost(x0+w-1, bodyY, "▲", colMark)
 	}
@@ -286,11 +289,20 @@ func tileEdge(px int) int {
 	return 960
 }
 
+// tileStamp ändert sich, wenn eine Datei überschrieben wurde.
+func tileStamp(e *entry) int64 { return e.mtime.UnixNano()*31 + e.size }
+
+type tileWant struct {
+	path  string
+	stamp int64
+}
+
 type tileImg struct {
-	img  *image.RGBA
-	done bool
-	edge int // gewünschte Größe
-	used int64
+	stamp int64
+	img   *image.RGBA
+	done  bool
+	edge  int // gewünschte Größe
+	used  int64
 }
 
 var tileCache = struct {
@@ -302,15 +314,17 @@ var tileCache = struct {
 	bytes int
 	// Der Rest des Ordners, auf Vorrat geladen, wenn sonst nichts zu tun ist
 	edge     int
-	ahead    []string
+	ahead    []tileWant
 	aheadKey string
+	dir      string
 	paused   bool
+	kept     int64 // so viel davon liegt schon auf der Platte
 	stocking bool
 }{m: map[string]*tileImg{}}
 
 // TilePicture: das verkleinerte Bild für eine Kachel mit px Bildpunkten. done=false: wird
 // noch geladen (img ist dann nil oder das bisherige), img=nil und done: nicht lesbar.
-func TilePicture(path string, px int) (img *image.RGBA, done bool) {
+func TilePicture(path string, px int, stamp int64) (img *image.RGBA, done bool) {
 	c := &tileCache
 	c.Lock()
 	defer c.Unlock()
@@ -318,11 +332,11 @@ func TilePicture(path string, px int) (img *image.RGBA, done bool) {
 	t, edge := c.m[path], tileEdge(px)
 	c.edge = edge
 	if t == nil {
-		t = &tileImg{}
+		t = &tileImg{stamp: stamp}
 		c.m[path] = t
 	}
-	if t.edge != edge && (t.edge == 0 || t.done && t.img != nil) {
-		t.edge, t.done = edge, false
+	if t.edge != edge && (t.edge == 0 || t.done && t.img != nil) || t.done && t.stamp != stamp {
+		t.edge, t.done, t.stamp = edge, false, stamp
 		c.todo = append(c.todo, path)
 		tileStart()
 	}
@@ -347,11 +361,19 @@ func (a *app) tileStock(p *panel) {
 		return
 	}
 	if key := fmt.Sprint(p.path, "|", len(p.entries), "|", c.edge); key != c.aheadKey && !isDevicePath(p.path) {
-		c.aheadKey, c.ahead = key, nil
+		if dir := p.path + "|" + fmt.Sprint(len(p.entries)); dir != c.dir && len(p.entries) > 0 && !isLocalAgg(p.path) && !inImage(p.path) && !p.tree {
+			c.dir = dir
+			names := map[string]bool{}
+			for _, e := range p.entries {
+				names[strings.ToLower(e.name)] = true
+			}
+			go thumbs.prune(p.path, names)
+		}
+		c.aheadKey, c.ahead, c.kept = key, nil, 0
 		for i := range p.entries { // erst was nach unten folgt, dann von vorn
 			e := &p.entries[(p.top+i)%len(p.entries)]
 			if !e.dir && !e.up && (isImage(e.name) || isDoc(e.name)) {
-				c.ahead = append(c.ahead, p.full(*e))
+				c.ahead = append(c.ahead, tileWant{p.full(*e), tileStamp(e)})
 			}
 		}
 	}
@@ -364,18 +386,39 @@ func (a *app) tileStock(p *panel) {
 func nextAhead() string {
 	c := &tileCache
 	for !c.paused && !c.stocking && len(c.ahead) > 0 && c.bytes < tileKeep*3/4 {
-		path := c.ahead[0]
+		path, stamp := c.ahead[0].path, c.ahead[0].stamp
 		c.ahead = c.ahead[1:]
-		if t := c.m[path]; t == nil || t.done && t.img != nil && t.edge != c.edge {
+		if t := c.m[path]; t == nil || t.done && (t.img != nil && t.edge != c.edge || t.stamp != stamp) {
 			if t == nil {
 				t = &tileImg{}
 				c.m[path] = t
 			}
-			t.edge, t.done = c.edge, false
+			t.edge, t.done, t.stamp = c.edge, false, stamp
 			return path
 		}
 	}
 	return ""
+}
+
+// nextDisk: Ist der Arbeitsspeicher voll, kommt der Rest des Ordners nur noch auf die
+// Platte, höchstens die Hälfte des Platzes dort. Gesperrt aufrufen.
+func nextDisk() string {
+	c := &tileCache
+	if c.paused || c.stocking || len(c.ahead) == 0 || !Focused.Load() || c.bytes < tileKeep*3/4 {
+		return ""
+	}
+	path := c.ahead[0].path
+	c.ahead = c.ahead[1:]
+	kept := c.kept
+	c.stocking = true
+	c.Unlock()
+	ok := thumbs.roomFor(path, kept)
+	c.Lock()
+	if c.stocking = false; !ok {
+		c.ahead = nil
+		return ""
+	}
+	return path
 }
 
 // tileTrim vergisst die am längsten nicht gezeigten Bilder. Gesperrt aufrufen.
@@ -419,17 +462,20 @@ func tileWork() {
 	c.Lock()
 	defer c.Unlock()
 	for {
-		path, stock := "", false
+		path, stock, disk := "", false, false
 		if n := len(c.todo); n > 0 {
 			path = c.todo[n-1] // zuletzt gewünscht = gerade zu sehen
 			c.todo = c.todo[:n-1]
 		} else if path = nextAhead(); path == "" {
-			break
+			if path = nextDisk(); path == "" {
+				break
+			}
+			stock, disk = true, true
 		} else {
 			stock = true
 		}
 		t := c.m[path]
-		if t == nil || t.done {
+		if !disk && (t == nil || t.done) {
 			continue
 		}
 		if !stock && !tilesSeen()[path] { // schon weitergeblättert: beim nächsten Mal
@@ -439,13 +485,28 @@ func tileWork() {
 			delete(c.m, path)
 			continue
 		}
-		edge := t.edge
+		edge := c.edge
+		if !disk {
+			edge = t.edge
+		}
 		c.stocking = c.stocking || stock
 		c.Unlock()
-		img := tileDecode(path, edge)
+		var img *image.RGBA
+		var kept int64
+		if disk { // passt nicht mehr in den Arbeitsspeicher: nur auf die Platte
+			if mod, size, err := statAny(path); err == nil && !thumbs.has(path, edge, mod, size) {
+				_, kept = tileMake(path, edge)
+			}
+		} else {
+			img, kept = tileMake(path, edge)
+		}
 		c.Lock()
 		if stock {
 			c.stocking = false
+			c.kept += kept
+		}
+		if disk {
+			continue
 		}
 		if c.m[path] == t {
 			if t.img != nil {
@@ -463,7 +524,41 @@ func tileWork() {
 	c.busy--
 }
 
-func tileDecode(path string, edge int) (out *image.RGBA) {
+// tileMake holt das Bild aus dem Vorschau-Speicher oder malt es und legt es dort ab.
+// kept: so viele Bytes kamen auf der Platte dazu.
+func tileMake(path string, edge int) (img *image.RGBA, kept int64) {
+	mod, size, err := statAny(path)
+	if err != nil {
+		return nil, 0
+	}
+	for _, e := range []int{160, 480, 960} { // ein größeres tut es auch
+		if e < edge {
+			continue
+		}
+		img, in, ok := thumbs.get(path, e, mod, size)
+		if ok && in.slow {
+			return nil, 0
+		}
+		if ok {
+			return shrink(img, edge, true), 0
+		}
+	}
+	img, slow := tileDecode(path, edge)
+	return img, thumbs.put(path, edge, mod, size, img, thumbInfo{slow: slow})
+}
+
+func shrink(src *image.RGBA, edge int, fine bool) *image.RGBA {
+	w, h := src.Rect.Dx(), src.Rect.Dy()
+	m := max(w, h)
+	if m <= edge {
+		return src
+	}
+	out := image.NewRGBA(image.Rect(0, 0, max(w*edge/m, 1), max(h*edge/m, 1)))
+	draw.BiLinear.Scale(out, out.Rect, src, src.Rect, draw.Src, nil)
+	return out
+}
+
+func tileDecode(path string, edge int) (out *image.RGBA, slow bool) {
 	defer func() {
 		if recover() != nil { // defekte Bilder dürfen nicht abstürzen
 			out = nil
@@ -473,25 +568,25 @@ func tileDecode(path string, edge int) (out *image.RGBA) {
 	if isDoc(path) {
 		img, _, err := docRender(path, max(edge, 480))
 		if err != nil {
-			return nil
+			return nil, err == errDocSlow
 		}
 		if edge >= 480 {
-			return img
+			return img, false
 		}
 		src = img
 	} else {
 		f, err := openAny(path)
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		defer f.Close()
 		if src, _, err = image.Decode(f); err != nil {
-			return nil
+			return nil, false
 		}
 	}
 	w, h := src.Bounds().Dx(), src.Bounds().Dy()
 	if w <= 0 || h <= 0 {
-		return nil
+		return nil, false
 	}
 	if m := max(w, h); m > edge {
 		w, h = max(w*edge/m, 1), max(h*edge/m, 1)
@@ -502,7 +597,7 @@ func tileDecode(path string, edge int) (out *image.RGBA) {
 	} else {
 		draw.ApproxBiLinear.Scale(out, out.Bounds(), src, src.Bounds(), draw.Src, nil)
 	}
-	return out
+	return out, false
 }
 
 // tileForget: nach Strg+R oder einer Änderung neu laden.
@@ -512,4 +607,12 @@ func tileForget() {
 	c.m, c.todo, c.bytes, c.ahead, c.aheadKey = map[string]*tileImg{}, nil, 0, nil, ""
 	c.Unlock()
 	tileVer.Add(1)
+}
+
+// tileRest: Ist keine Symbolansicht mehr offen, wird auch nichts mehr auf Vorrat geladen.
+func tileRest() {
+	c := &tileCache
+	c.Lock()
+	c.ahead, c.aheadKey = nil, ""
+	c.Unlock()
 }

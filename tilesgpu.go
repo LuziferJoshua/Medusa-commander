@@ -79,8 +79,8 @@ func (g *game) dropTiles(keep map[string]bool) {
 	}
 }
 
-func (g *game) tileImage(path string, px int) *ebiten.Image {
-	src, _ := app.TilePicture(path, px)
+func (g *game) tileImage(path string, px int, stamp int64) *ebiten.Image {
+	src, _ := app.TilePicture(path, px, stamp)
 	if src == nil {
 		return nil
 	}
@@ -145,7 +145,7 @@ func (g *game) drawTile(dst *ebiten.Image, t app.Tile, r image.Rectangle) {
 	c := tileCol[t.Kind]
 	edge := color.RGBA{c.R / 3, c.G / 3, c.B / 3, 255}
 	if t.Path != "" {
-		if img := g.tileImage(t.Path, max(r.Dx(), r.Dy())); img != nil {
+		if img := g.tileImage(t.Path, max(r.Dx(), r.Dy()), t.Stamp); img != nil {
 			iw, ih := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
 			sc := math.Min(float64(w)/iw, float64(h)/ih)
 			op := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}

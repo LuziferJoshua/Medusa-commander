@@ -56,7 +56,14 @@ func docPicture(path string) docPic {
 		p = &docPic{key: key}
 		c.m[path] = p
 		go func() {
-			img, pages, err := docRender(path, docPx)
+			img, in, ok := thumbs.get(path, docPx, mod, size)
+			pages, err := in.pages, error(nil)
+			if ok && in.slow {
+				err = errDocSlow
+			} else if !ok {
+				img, pages, err = docRender(path, docPx)
+				thumbs.put(path, docPx, mod, size, img, thumbInfo{pages, err == errDocSlow})
+			}
 			c.Lock()
 			p.img, p.pages, p.err, p.done = img, pages, err, true
 			c.Unlock()

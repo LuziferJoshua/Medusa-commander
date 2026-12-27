@@ -13,9 +13,35 @@ import (
 
 // driveMemo: was über die Laufwerke bekannt ist, nach Buchstabe.
 type driveMemo struct {
-	mu sync.Mutex
-	m  map[string]driveKnown
+	mu   sync.Mutex
+	m    map[string]driveKnown
+	asks map[string]*driveAsk // noch ohne Antwort
+	wait time.Duration        // so lange auf eine Antwort warten, 0 = driveWait
+	late func()               // eine Antwort kam zu spät und bringt etwas Neues
 }
+
+type driveAsk struct {
+	at   time.Time
+	done chan struct{}
+	late bool // es wurde schon ohne sie weitergemacht
+	d    driveInfo
+	ok   bool
+}
+
+// onLate: Was zu tun ist, wenn eine verspätete Antwort etwas Neues bringt.
+func (m *driveMemo) onLate(f func()) {
+	m.mu.Lock()
+	m.late = f
+	m.mu.Unlock()
+}
+
+// driveWait: Eine Platte braucht zum Anlaufen bis zu 15 Sekunden, eine kranke noch viel
+// länger. So lange darf sie die anderen Laufwerke und die Bedienung nicht aufhalten.
+const driveWait = 3 * time.Second
+
+const driveSlow = "(antwortet noch nicht)"
+
+var driveSeen driveMemo
 
 type driveKnown struct {
 	dev string    // der Treiber dahinter, bei einem anderen Gerät ein anderer
@@ -42,14 +68,57 @@ func (m *driveMemo) get(root, dev string, quiet bool, ask func() (driveInfo, boo
 	if quiet && known && ready && dev != "" && k.d.kind != "Wechsel" && k.d.kind != ramDisk {
 		return k.d, k.ok
 	}
-	d, ok := ask()
 	m.mu.Lock()
-	if m.m == nil {
-		m.m = map[string]driveKnown{}
+	id := root + "|" + dev
+	q := m.asks[id]
+	if q == nil {
+		if m.asks == nil {
+			m.asks = map[string]*driveAsk{}
+		}
+		q = &driveAsk{at: time.Now(), done: make(chan struct{})}
+		m.asks[id] = q
+		go func() {
+			d, ok := ask()
+			slowDrive("Laufwerk", root, q.at)
+			m.mu.Lock()
+			if m.m == nil {
+				m.m = map[string]driveKnown{}
+			}
+			old := m.m[root]
+			m.m[root] = driveKnown{dev, k.at, d, ok}
+			q.d, q.ok = d, ok
+			news := q.late && (old.dev != dev || old.ok != ok || old.d.label != d.label || old.d.total != d.total)
+			delete(m.asks, id)
+			tell := m.late
+			m.mu.Unlock()
+			close(q.done)
+			if news && tell != nil {
+				tell()
+			}
+		}()
 	}
-	m.m[root] = driveKnown{dev, k.at, d, ok}
+	most := m.wait
 	m.mu.Unlock()
-	return d, ok
+	if most == 0 {
+		most = driveWait
+	}
+	select {
+	case <-q.done:
+		return q.d, q.ok
+	case <-time.After(time.Until(q.at.Add(most))): // wartet schon länger jemand: gleich weiter
+	}
+	m.mu.Lock()
+	q.late = true
+	m.mu.Unlock()
+	select {
+	case <-q.done: // gerade eben doch noch
+		return q.d, q.ok
+	default:
+	}
+	if known {
+		return k.d, k.ok
+	}
+	return driveInfo{root: root, label: driveSlow, kind: driveKind(root)}, true
 }
 
 // phoneLook entscheidet, ob es sich lohnt, in „Dieser PC“ nach Handys zu suchen. Windows

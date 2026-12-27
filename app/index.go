@@ -205,6 +205,9 @@ func (a *app) startIndexer() {
 			idxHave(d)
 		}
 		time.Sleep(8 * time.Second) // Programmstart nicht ausbremsen
+		for n := 0; startOpen.Load() > 0 && n < 600; n++ {
+			time.Sleep(time.Second)
+		}
 		for {
 			if !idxOff.Load() {
 				for _, d := range indexDrivesNow() {

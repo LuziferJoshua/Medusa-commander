@@ -127,7 +127,22 @@ func (d *extDir) all() []extEnt {
 	return d.list
 }
 
-func extOpen(dev io.ReaderAt) (*extFS, error) {
+func extOpen(dev io.ReaderAt) (*extFS, error) { return extOpenShow(dev, nil) }
+
+// extPeek: Ist das ein ext-Dateisystem, und wie heißt es? Liest nur eine Stelle.
+func extPeek(dev io.ReaderAt) (label string, ok bool) {
+	b := make([]byte, 1024)
+	if readAll(dev, b, 1024) != nil || b[56] != 0x53 || b[57] != 0xEF {
+		return "", false
+	}
+	if binary.LittleEndian.Uint32(b[76:]) > 0 {
+		label = extStr(b[120:136])
+	}
+	return label, true
+}
+
+// extOpenShow: read zählt mit, wie viel vom Journal schon gelesen ist.
+func extOpenShow(dev io.ReaderAt, read *atomic.Int64) (*extFS, error) {
 	b := make([]byte, 1024)
 	if n, err := dev.ReadAt(b, 1024); n < len(b) {
 		if err == nil || err == io.EOF {
@@ -169,7 +184,7 @@ func extOpen(dev io.ReaderAt) (*extFS, error) {
 	e.total = int64(e.blocks) * e.bs
 	e.free.Store(int64(max(min(free, e.blocks), keep)-keep) * e.bs)
 	if e.incompat&extInJrnl != 0 && e.compat&4 != 0 {
-		if err := e.replay(le.Uint32(b[0xE0:])); err != nil {
+		if err := e.replay(le.Uint32(b[0xE0:]), read); err != nil {
 			return nil, fmt.Errorf("Journal nicht lesbar: %w", err)
 		}
 	}
@@ -784,21 +799,44 @@ func (e *extFS) find(parts []string, follow bool) (*extInode, error) {
 var jbdMagic = []byte{0xC0, 0x3B, 0x39, 0x98}
 
 // replay geht das Journal durch und merkt sich, welche Blöcke dort neuer sind.
-func (e *extFS) replay(no uint32) error {
+func (e *extFS) replay(no uint32, read *atomic.Int64) error {
+	if read == nil {
+		read = new(atomic.Int64)
+	}
 	in, err := e.inode(no)
 	if err != nil {
 		return err
 	}
 	be := binary.BigEndian
+	// Das Journal ist bis zu 1 GB groß. In kleinen Stücken wartet eine USB-Platte vor
+	// jedem auf die nächste Umdrehung und braucht Minuten: Geht es der Reihe nach, liest
+	// Medusa immer mehr auf einmal.
+	var buf []byte
+	var from uint64
+	step := int64(extChunk)
 	block := func(l uint32) (b []byte, at uint64, err error) {
-		at, _, err = e.run(in, uint64(l))
-		if err == nil && at == 0 {
+		at, run, err := e.run(in, uint64(l))
+		if err == nil && (at == 0 || at >= e.blocks) {
 			err = errExtBad
 		}
-		if err == nil {
-			b, err = e.meta(at, 0, e.bs)
+		if err != nil {
+			return nil, at, err
 		}
-		return b, at, err
+		have := uint64(int64(len(buf)) / e.bs)
+		if at < from || at >= from+have {
+			if step = min(step*2, 1<<20); at != from+have {
+				step = extChunk
+			}
+			n := int64(min(max(uint64(step/e.bs), 1), max(run, 1), e.blocks-at))
+			buf, from = make([]byte, n*e.bs), at
+			if err := readAll(e.dev, buf, int64(at)*e.bs); err != nil {
+				buf = nil
+				return nil, at, err
+			}
+			read.Add(int64(len(buf)))
+		}
+		i := int64(at-from) * e.bs
+		return buf[i : i+e.bs], at, nil
 	}
 	sb, _, err := block(0)
 	if err != nil {

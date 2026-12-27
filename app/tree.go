@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/mattn/go-runewidth"
 	"slices"
@@ -138,10 +139,21 @@ func (a *app) driveBar(i int) []int {
 }
 
 // driveDisk liefert (gepuffert) die Laufwerksdaten inkl. SMART-Zustand.
-func (a *app) driveDisk(root string) diskInfo {
-	if a.diskByRoot == nil {
-		a.diskByRoot = map[string]diskInfo{}
-	}
+func (a *app) driveDisk(root string) diskInfo { return a.driveDiskIn(root, 0) }
+
+// driveDiskSoon: fürs Zeichnen. Antwortet die Platte nicht gleich, geht es ohne ihre Werte
+// weiter, und sie erscheinen, sobald sie da sind.
+func (a *app) driveDiskSoon(root string) diskInfo { return a.driveDiskIn(root, 150*time.Millisecond) }
+
+type diskLook struct {
+	at   time.Time
+	done chan struct{}
+	late bool
+	d    diskInfo
+}
+
+// driveDiskIn wartet höchstens most auf die Werte der Platte, 0 = bis sie da sind.
+func (a *app) driveDiskIn(root string, most time.Duration) diskInfo {
 	key := filepath.VolumeName(root)
 	if lxIs(root) {
 		key = lxRoot(root)
@@ -149,12 +161,57 @@ func (a *app) driveDisk(root string) diskInfo {
 	if key == "" {
 		key = root
 	}
+	a.diskMu.Lock()
+	if d, ok := a.diskByRoot[key]; ok {
+		a.diskMu.Unlock()
+		return d
+	}
+	q := a.diskLooks[key]
+	if q == nil {
+		q = &diskLook{at: time.Now(), done: make(chan struct{})}
+		if a.diskLooks == nil {
+			a.diskLooks = map[string]*diskLook{}
+		}
+		a.diskLooks[key] = q
+		go func() {
+			q.d = inspectDisk(root)
+			slowDrive("Platte", root, q.at)
+			a.diskMu.Lock()
+			if a.diskLooks[key] == q { // sonst wurde sie inzwischen abgezogen
+				if delete(a.diskLooks, key); a.diskByRoot == nil {
+					a.diskByRoot = map[string]diskInfo{}
+				}
+				a.diskByRoot[key] = q.d
+			}
+			late := q.late
+			a.diskMu.Unlock()
+			if close(q.done); late {
+				a.queueDevRefresh()
+			}
+		}()
+	}
+	a.diskMu.Unlock()
+	if most == 0 {
+		<-q.done
+		return q.d
+	}
+	select {
+	case <-q.done:
+		return q.d
+	case <-time.After(time.Until(q.at.Add(most))):
+	}
+	a.diskMu.Lock()
+	defer a.diskMu.Unlock()
+	select {
+	case <-q.done:
+		return q.d
+	default:
+	}
 	if d, ok := a.diskByRoot[key]; ok {
 		return d
 	}
-	d := inspectDisk(root)
-	a.diskByRoot[key] = d
-	return d
+	q.late = true
+	return diskInfo{number: -1, health: healthUnknown}
 }
 
 func (a *app) drawDriveBar(i int) {
@@ -181,7 +238,7 @@ func (a *app) drawDriveBar(i int) {
 		}
 		t := " " + d.root[:1] + " "
 		active := samePath(p.path, d.root) || isInside(p.path, d.root)
-		bg, known := healthColor(a.driveDisk(d.root).health)
+		bg, known := healthColor(a.driveDiskSoon(d.root).health)
 		switch {
 		case known:
 			box := bg
@@ -198,7 +255,9 @@ func (a *app) drawDriveBar(i int) {
 	}
 	// Laufwerkseigenschaften der eigenen Spalte, rechtsbündig.
 	if vol := cmp.Or(lxRootOr(p.path), filepath.VolumeName(p.path)); vol != p.diskVol || p.disk.key == "" {
-		p.diskVol, p.disk = vol, a.driveDisk(p.path)
+		if p.disk = a.driveDiskSoon(p.path); p.disk.key != "" {
+			p.diskVol = vol
+		}
 	}
 	if mtpIsPath(p.path) || adbIsPath(p.path) || idevIsPath(p.path) {
 		p.diskVol, p.disk = "", diskInfo{}
