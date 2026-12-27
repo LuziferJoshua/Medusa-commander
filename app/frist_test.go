@@ -1,8 +1,12 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"medusa2/frei"
 )
 
 func TestFrist(t *testing.T) {
@@ -19,13 +23,24 @@ func TestFrist(t *testing.T) {
 	if _, due = s.due(day(3 + fristDays)); !due {
 		t.Error("nach der Frist nicht gesperrt")
 	}
-	if g, due := s.due(day(-4000)); due || g != s {
-		t.Error("leere Uhr-Batterie", g, due)
+	s, _ = s.due(day(200))
+	if g, due := s.due(day(199)); due || g != s || g.back(day(199)) {
+		t.Error("kleine Korrektur der Uhr", g, due)
 	}
-	if g, _ := (fristState{Start: day(900).Unix()}).due(day(5)); g.Start != day(5).Unix() {
-		t.Error("Uhr ging beim ersten Start vor", g)
+	for _, n := range []int{190, 3, -4000} {
+		if g, due := s.due(day(n)); due || g != s || !g.back(day(n)) {
+			t.Error("Uhr zurückgestellt", n, g, due)
+		}
 	}
-	a, b := fristState{77, 0, false}, fristState{99, 0, true}
+	if s.back(day(201)) || !(fristState{}).back(day(-30)) || (fristState{Open: true, Last: s.Last}).back(day(3)) {
+		t.Error("back")
+	}
+	one, two := s, s
+	two.Last += 99
+	if g, forged := fristJoin(&one, &two); forged || g != two {
+		t.Error("nur der letzte Start weicht ab", g, forged)
+	}
+	a, b := fristState{Start: 77, Fails: 0, Open: false}, fristState{Start: 99, Fails: 0, Open: true}
 	for _, c := range []struct {
 		file, reg *fristState
 		want      fristState
@@ -34,17 +49,17 @@ func TestFrist(t *testing.T) {
 		{nil, nil, fristState{}, false},
 		{&a, &a, a, false},
 		{&b, &b, b, false},
-		{&a, nil, fristState{77, fristTries, false}, true},
-		{nil, &b, fristState{99, fristTries, false}, true},
-		{&a, &b, fristState{77, fristTries, false}, true},
-		{&fristState{}, &a, fristState{77, fristTries, false}, true}, // Datei geleert
-		{&fristState{}, &fristState{}, fristState{0, fristTries, false}, true},
+		{&a, nil, fristState{Start: 77, Fails: fristTries, Open: false}, true},
+		{nil, &b, fristState{Start: 99, Fails: fristTries, Open: false}, true},
+		{&a, &b, fristState{Start: 77, Fails: fristTries, Open: false}, true},
+		{&fristState{}, &a, fristState{Start: 77, Fails: fristTries, Open: false}, true}, // Datei geleert
+		{&fristState{}, &fristState{}, fristState{Start: 0, Fails: fristTries, Open: false}, true},
 	} {
 		if g, f := fristJoin(c.file, c.reg); g != c.want || f != c.forged || g.locked() != c.forged {
 			t.Error("Merker", c.file, c.reg, g, f)
 		}
 	}
-	if g := (fristState{77, fristTries, false}); g.try("nutzer").Open || !g.try("ΨΨ").Open || g.try("ΨΨ").locked() {
+	if g := (fristState{Start: 77, Fails: fristTries, Open: false}); g.try("nutzer").Open || !g.try("ΨΨ").Open || g.try("ΨΨ").locked() {
 		t.Error("Sperre nach Eingriff")
 	}
 	if !s.try("nutzer").Open || s.try("ΨΨ").Open {
@@ -58,5 +73,21 @@ func TestFrist(t *testing.T) {
 	}
 	if g, due := s.try("ΨΨ").due(day(5000)); due || !g.Open {
 		t.Error("bleibt nicht frei")
+	}
+}
+
+// Ein Setup mit eigenem Passwort: Das allgemeine gilt dort nicht mehr.
+func TestFristOwn(t *testing.T) {
+	defer func(u string) { fristUser = u }(fristUser)
+	fristUser = fristHash("allgemein")
+	d := t.TempDir()
+	fristOwn(d)
+	os.WriteFile(filepath.Join(d, frei.File), []byte("Unsinn"), 0o644)
+	if fristOwn(d); !(fristState{}).try("allgemein").Open {
+		t.Error("ohne eigenes Passwort")
+	}
+	os.WriteFile(filepath.Join(d, frei.File), frei.Stamp(nil, frei.Hash("Anna-Tiger-4827")), 0o644)
+	if fristOwn(d); (fristState{}).try("allgemein").Open || !(fristState{}).try("Anna-Tiger-4827").Open {
+		t.Error("eigenes Passwort")
 	}
 }

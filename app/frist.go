@@ -1,7 +1,6 @@
 package app
 
 import (
-	"crypto/sha256"
 	"crypto/subtle"
 
 	"encoding/json"
@@ -10,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"medusa2/frei"
 )
 
 // Die Beta läuft fristDays Tage ab dem ersten Start auf diesem PC. Danach fragt Medusa
@@ -20,10 +21,8 @@ import (
 // Geprüft wird nur beim Start: Eine laufende Kopie wird nie unterbrochen. Im Programm
 // stehen nur Prüfwerte, nicht die Passwörter.
 const (
-	fristDays   = 365
-	fristTries  = 10
-	fristRounds = 300_000
-	fristSalt   = "Medusa Commander Beta"
+	fristDays  = 365
+	fristTries = 10
 )
 
 var (
@@ -36,31 +35,40 @@ type fristState struct {
 	Start int64 // erster Start, Unix-Sekunden
 	Fails int   // falsche Eingaben
 	Open  bool  // freigeschaltet
+	Last  int64 // letzter Start, damit eine zurückgestellte Uhr auffällt
 }
 
-func fristHash(s string) string {
-	h := sha256.Sum256([]byte(fristSalt + s))
-	for range fristRounds {
-		h = sha256.Sum256(append(h[:], fristSalt...))
-	}
-	return fmt.Sprintf("%x", h)
-}
+func fristHash(s string) string { return frei.Hash(s) }
 
 func fristOK(in, want string) bool {
-	in = strings.ReplaceAll(strings.TrimSpace(in), "ψ", "Ψ")
 	return subtle.ConstantTimeCompare([]byte(fristHash(in)), []byte(want)) == 1
+}
+
+// fristOwn: Kam dieses Setup mit einem eigenen Passwort (Vorsetup), gilt nur das.
+func fristOwn(dir string) {
+	if b, err := os.ReadFile(filepath.Join(dir, frei.File)); err == nil {
+		if h := frei.Parse(b); h != "" {
+			fristUser = h
+		}
+	}
+}
+
+// back: Die Uhr steht früher als beim letzten Start (oder vor der ersten Fassung mit
+// Frist). Zwei Tage Spielraum, für Zeitzonen und kleine Korrekturen.
+func (s fristState) back(now time.Time) bool {
+	return !s.Open && now.Unix() < max(s.Last, fristBegin.Unix())-2*24*3600
 }
 
 // due liefert den Stand für jetzt und ob die Frist um ist.
 func (s fristState) due(now time.Time) (fristState, bool) {
-	if now.Before(fristBegin) { // leere Uhr-Batterie im PC: nichts daraus schließen
+	if s.Open || s.back(now) {
 		return s, false
 	}
-	if s.Start == 0 || s.Start > now.Unix() { // erster Start, oder damals ging die Uhr vor
-		s.Start = now.Unix()
+	if s.Start == 0 {
+		s.Start = max(now.Unix(), fristBegin.Unix())
 	}
-	s.Start = max(s.Start, fristBegin.Unix())
-	return s, !s.Open && now.Unix()-s.Start >= fristDays*24*3600
+	s.Last = max(s.Last, now.Unix())
+	return s, s.Last-s.Start >= fristDays*24*3600
 }
 
 // try prüft eine Eingabe.
@@ -88,8 +96,11 @@ func fristJoin(file, reg *fristState) (s fristState, forged bool) {
 	switch {
 	case file == nil && reg == nil:
 		return fristState{}, false
-	case file != nil && reg != nil && *file == *reg && file.Start > 0:
-		return *file, false
+	case file != nil && reg != nil && file.Start > 0 && file.Start == reg.Start && file.Fails == reg.Fails && file.Open == reg.Open:
+		// Last ändert sich bei jedem Start: Ein Stromausfall zwischen beiden darf nicht sperren.
+		s = *file
+		s.Last = max(s.Last, reg.Last)
+		return s, false
 	}
 	for _, o := range []*fristState{file, reg} {
 		if o != nil && o.Start > 0 && (s.Start == 0 || o.Start < s.Start) {
@@ -175,21 +186,36 @@ geschrieben: Luzifer Joshua. Dann werden wir uns einig.
 
 // fristGate fragt nach dem Passwort, wenn die Frist um ist. false = Medusa beenden.
 func (a *app) fristGate() bool {
+	if exe, err := os.Executable(); err == nil {
+		fristOwn(filepath.Dir(exe))
+	}
 	old, forged := fristLoad()
-	s, due := old.due(time.Now())
+	now := time.Now()
+	s, due := old.due(now)
+	back := s.back(now) && !s.locked()
 	if s != old || forged {
 		s.save(old.Start == 0)
+	}
+	if back {
+		seen := max(s.Last, fristBegin.Unix())
+		a.message("Datum zurückgestellt", fmt.Sprintf("Die Uhr dieses PCs steht auf dem %s.\nRichtig wäre mindestens der %s.\n\n"+
+			"Bitte stell Datum und Uhrzeit richtig und starte Medusa neu.", now.Format("02.01.2006"), time.Unix(seen, 0).Format("02.01.2006")))
+		if old.Start == 0 {
+			return false
+		}
 	}
 	if old.Start == 0 && !forged { // erster Start nach dem Installieren
 		a.message("Herzlichen Glückwunsch, du bist Betatester!", fmt.Sprintf("Diese Version ist zunächst auf %d Tage beschränkt.\n"+
 			"Danach muss sie vom Vertreiber freigeschaltet werden:\nEr gibt dir ein Passwort, das du einmal eingibst.\n\n"+
 			"Deine Dateien sind davon nicht betroffen.", fristDays))
 	}
-	if !due && !s.locked() {
+	if !due && !back && !s.locked() {
 		return true
 	}
 	note := fmt.Sprintf("Die %d Tage sind um. Der Vertreiber schaltet Medusa frei.", fristDays)
-	if forged {
+	if back {
+		note = "Datum zurückgestellt. Bitte richtig stellen oder freischalten."
+	} else if forged {
 		note = "Zeitmerker verändert. Gesperrt bis zum Master-Developer-Passwort."
 	} else if s.locked() {
 		note = "Gesperrt. Bitte Master-Developer-Passwort eingeben."

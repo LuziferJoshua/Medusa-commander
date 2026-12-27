@@ -26,7 +26,7 @@ func TestFristWindows(t *testing.T) {
 		}
 	}
 	check("nächster Start", false)
-	want.Fails = 3
+	want.Fails, want.Last = 3, want.Start+99
 	want.save(false)
 	check("nach falschen Eingaben", false)
 	want = fristState{Start: want.Start, Open: true}

@@ -24,6 +24,7 @@ SetCompressor /SOLID lzma
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "Sections.nsh"
+!include "passwort.nsh"
 !define MUI_ICON "assets\medusa.ico"
 !define MUI_UNICON "assets\medusa.ico"
 !define MUI_ABORTWARNING
@@ -55,6 +56,7 @@ VIProductVersion "2.0.0.0"
   VIAddVersionKey /LANG=${LANG} "FileDescription" "${APP} ${VER} Setup"
 !endif
   VIAddVersionKey /LANG=${LANG} "CompanyName" "${PUB}"
+  VIAddVersionKey /LANG=${LANG} "Comments" "MEDUSA-PW1" ; daran erkennt das Vorsetup ein passendes Setup
   VIAddVersionKey /LANG=${LANG} "LegalCopyright" "© 2026 ${PUB}, MIT-Lizenz"
   VIAddVersionKey /LANG=${LANG} "FileVersion" "2.0.0.0"
   VIAddVersionKey /LANG=${LANG} "ProductVersion" "${VER} (Stand ${BUILD})"
@@ -147,6 +149,7 @@ Section "Medusa Commander" SecMain
   noexcl:
 !endif
   File "${EXE}"
+  !insertmacro EIGENESPW
   File "LIESMICH.txt"
   File "Medusa-Anleitung.pdf"
   File "Daten-von-defekten-Geraeten-retten.txt"
@@ -278,6 +281,7 @@ Section "Uninstall"
   Delete /REBOOTOK "$INSTDIR\${EXE}"
   Delete "$INSTDIR\LIESMICH.txt"
   Delete "$INSTDIR\Medusa-Anleitung.pdf"
+  Delete "$INSTDIR\freigabe.dat"
   Delete "$INSTDIR\Daten-von-defekten-Geraeten-retten.txt"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\LIZENZEN-Bausteine.txt"

@@ -20,7 +20,8 @@ func fristRegLoad() (*fristState, bool) {
 	if e1 != nil || e2 != nil || e3 != nil {
 		return &fristState{}, true
 	}
-	return &fristState{int64(start), int(fails), open == 1}, true
+	last, _, _ := k.GetIntegerValue("Last") // fehlt er, zählt der in der Datei
+	return &fristState{Start: int64(start), Fails: int(fails), Open: open == 1, Last: int64(last)}, true
 }
 
 func fristRegSave(s fristState) error {
@@ -36,7 +37,7 @@ func fristRegSave(s fristState) error {
 	for _, v := range []struct {
 		name string
 		val  uint64
-	}{{"Fails", uint64(s.Fails)}, {"Open", open}, {"Start", uint64(s.Start)}} {
+	}{{"Last", uint64(s.Last)}, {"Fails", uint64(s.Fails)}, {"Open", open}, {"Start", uint64(s.Start)}} {
 		if err := k.SetQWordValue(v.name, v.val); err != nil {
 			return err
 		}
@@ -47,7 +48,7 @@ func fristRegSave(s fristState) error {
 func fristRegDrop() {
 	if k, err := registry.OpenKey(registry.CURRENT_USER, fristKey, registry.SET_VALUE); err == nil {
 		defer k.Close()
-		for _, n := range []string{"Start", "Fails", "Open"} {
+		for _, n := range []string{"Start", "Fails", "Open", "Last"} {
 			k.DeleteValue(n)
 		}
 	}

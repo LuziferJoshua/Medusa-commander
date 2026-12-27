@@ -40,6 +40,7 @@ TESTZEIT
   Start einmal nach einem Passwort. Deine Dateien sind davon nicht betroffen,
   eine laufende Kopie wird nie unterbrochen. Den Beginn merkt sich Medusa in
   einer Datei und in der Registry. Wer daran etwas ändert, sperrt Medusa sofort.
+  Stellt jemand die Uhr zurück, startet Medusa erst wieder mit richtigem Datum.
 
 BEDIENUNGSANLEITUNG
   Als PDF mit Bildern und klickbarem Inhalt: Startmenü, Ordner Medusa

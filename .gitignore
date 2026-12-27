@@ -3,3 +3,4 @@
 /setup/adb35/
 /setup/platform-tools/
 /anleitung/__pycache__/
+vorsetup/*.syso
