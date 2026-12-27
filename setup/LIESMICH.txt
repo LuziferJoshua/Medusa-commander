@@ -59,6 +59,9 @@ SPEZIALFUNKTIONEN
     zugleich anschließen, die Reihenfolge ist egal. Medusa setzt sie zu einem
     Laufwerk zusammen (RAID 0, RAID 1, aneinandergehängt, einfaches LVM, mit
     ext2 bis ext4). Nur lesen. Bei „Initialisieren“ immer Abbrechen!
+  • Hat Windows eine NAS- oder Linux-Platte schon initialisiert oder schnell
+    formatiert: Medusa-Menü (F2), „Verlorene NAS- und Linux-Bereiche suchen“.
+    Medusa liest dabei nur. Danach alles auf eine andere Platte kopieren.
   • Medien von einer Linux-Partition einsortieren, auch in eine Ablage, die
     vom Handy stammt: links die Linux-Platte, rechts den Zielordner öffnen,
     Rechtsklick auf den Ordner, „Dateien sortieren“.

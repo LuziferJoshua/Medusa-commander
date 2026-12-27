@@ -376,6 +376,12 @@ func lxLetters(l []driveInfo) {
 // lxRead sucht auf einer Platte nach Linux-Partitionen.
 func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart, team []*lxMember) {
 	list := lxTable(d)
+	for _, x := range lostOf(d.sig) {
+		if !slices.ContainsFunc(list, func(s lxSlice) bool { return s.off == x.off && s.size >= x.size }) && x.off < d.size {
+			x.size = min(x.size, d.size-x.off)
+			list = append(list, x)
+		}
+	}
 	if len(list) == 0 {
 		list = []lxSlice{{0, 0, d.size}}
 	}
@@ -405,11 +411,20 @@ func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart, team []*lxMember) {
 			r = io.NewSectionReader(d.dev, base, room)
 		}
 		kind, why, _ := lxOther(r)
+		var whole io.ReaderAt // ext, dessen Kopf überschrieben ist
+		if _, ok := extPeek(r); !ok && s.no >= lostNo {
+			if whole = extBackup(r); whole != nil {
+				kind, why = "", ""
+			}
+		}
 		if kind == "Windows" || kind == "" && why != "" {
 			continue
 		}
 		if kind == "" {
-			dev := io.NewSectionReader(d.dev, base, room)
+			dev := io.ReaderAt(io.NewSectionReader(d.dev, base, room))
+			if whole != nil {
+				dev = whole
+			}
 			label, ok := extPeek(dev)
 			n := new(atomic.Int64)
 			var mu sync.Mutex
@@ -433,7 +448,7 @@ func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart, team []*lxMember) {
 			if p.kind, p.err = "ext", err; err == nil {
 				p.fs, p.kind, p.label = e, e.kind(), e.label
 				// Bei einem Spiegel (md) wüsste die andere Hälfte nichts von der Änderung.
-				if d.rw != nil && md == nil && e.total <= s.size && e.bs >= d.sector {
+				if d.rw != nil && md == nil && s.no < lostNo && e.total <= s.size && e.bs >= d.sector {
 					e.rw = func() (extDev, error) {
 						dev, err := d.rw()
 						return lxBound{dev, s.off, e.total}, err

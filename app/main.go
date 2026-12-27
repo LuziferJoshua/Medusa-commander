@@ -1725,6 +1725,7 @@ func (a *app) medusaItems() []item {
 		{"Windows-Defender testen ...", "", a.defenderTest},
 		{"Leserechte prüfen und freischalten ...", "", a.rightsCheck},
 		{"Laufwerk anzeigen", "", a.showDisk},
+		{lostMenu, "", a.lostParts},
 		{"Duplikate finden (Datenquellen vergleichen) ...", "", a.dupeFind},
 		{"Dateien sortieren ...", "", a.organize},
 		{seriesMenu, "", func() { a.organizeKind(a.here(), onlySeries) }},

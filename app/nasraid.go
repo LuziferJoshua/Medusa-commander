@@ -575,7 +575,14 @@ func (t *lxTeam) open(from *lxPart, j *joined, name string) {
 	q := *from
 	q.size, q.fs, q.err, q.label, q.read = j.size, nil, nil, name, nil
 	seen := &lxFaults{r: j}
-	label, ok := extPeek(seen)
+	dev := io.ReaderAt(seen)
+	label, ok := extPeek(dev)
+	if !ok {
+		if x := extBackup(seen); x != nil {
+			dev = x
+			label, ok = extPeek(dev)
+		}
+	}
 	if !ok {
 		kind, why, _ := lxOther(seen)
 		if kind == "" && why != "" { // Auslagerung
@@ -600,7 +607,7 @@ func (t *lxTeam) open(from *lxPart, j *joined, name string) {
 		lx.half = &wait
 		lxPublish()
 	})
-	e, err := extOpenShow(seen, n)
+	e, err := extOpenShow(dev, n)
 	timer.Stop()
 	lx.pubMu.Lock()
 	lx.half = nil
