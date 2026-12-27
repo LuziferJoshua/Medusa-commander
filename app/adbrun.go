@@ -65,6 +65,20 @@ func adbTree(serial, remote, local string) ([]adbFile, error) {
 
 const treeEnd = "@@ENDE@@"
 
+// adbLook fragt das Handy nach einer Datei: Gibt es sie noch, wie groß ist sie
+// jetzt? ok = es kam eine Antwort.
+func adbLook(serial, remote string) (size int64, there, ok bool) {
+	out, err := adbRunT(adbQuick, "-s", serial, "shell", "ls -Al "+shq(remote)+" 2>&1; echo "+treeEnd)
+	out, ok = strings.CutSuffix(strings.TrimSpace(out), treeEnd)
+	if err != nil || !ok {
+		return 0, false, false
+	}
+	if e, good := parseLsEntry(strings.TrimSpace(out)); good && !e.dir {
+		return e.size, true, true
+	}
+	return 0, !strings.Contains(out, "No such file"), true
+}
+
 var errTreeCut = errors.New("Die Dateiliste des Handys kam nicht vollständig an.\nKabel prüfen und noch einmal starten.")
 
 func parseTree(out, dir, local string) []adbFile {
@@ -426,6 +440,7 @@ func (a *app) adbCopyOnce(title, serial string, whole bool, jobs []adbJob, after
 	if err != nil && err != errCancelled {
 		doneSound(err, 0)
 		a.message(title, "⚠ "+err.Error()+"\n\nBis dahin:"+strings.TrimPrefix(r.summary(false), "Fertig.")+took+extra)
+		a.missWhat = ""
 		return copyBroke, r.listPath(jobs[0].dst)
 	}
 	r.phone = phoneUse(serial)
@@ -444,6 +459,7 @@ func (a *app) adbCopyOnce(title, serial string, whole bool, jobs []adbJob, after
 	}
 	doneSound(err, r.missing(err == errCancelled))
 	a.message(title, s+extra)
+	a.missWhat = r.misses()
 	return r.missing(err == errCancelled), r.listPath(jobs[0].dst)
 }
 
@@ -628,10 +644,37 @@ func (a *app) adbPullBatch(r *mtpRun, serial string, b []adbFile, stop func() bo
 	}
 	close(quit)
 	<-idle
+	// Andere Größe als beim Einlesen, aber ohne Fehler angekommen: Die Datei hat sich
+	// am Handy inzwischen geändert (Datenbanken von WhatsApp, laufende Downloads).
+	b = slices.Clone(b)
+	newer, partly := map[string]bool{}, map[string]bool{}
+	if pullErr == nil && !halt() {
+		for i, f := range b {
+			st, e := os.Stat(lp(f.local))
+			if e != nil || st.Size() == f.size {
+				continue
+			}
+			now, there, ok := adbLook(serial, f.remote)
+			devLog("Größe geändert: %s, eingelesen %d, angekommen %d, jetzt am Handy %d (%v %v)", f.remote, f.size, st.Size(), now, there, ok)
+			switch {
+			case ok && there && (st.Size() == now || st.Size() > f.size && st.Size() < now): // auch wenn sie seitdem weiter wuchs
+				b[i].size, newer[f.remote] = st.Size(), true
+			case ok && there:
+				b[i].size = now
+			}
+			partly[f.remote] = !newer[f.remote]
+			if d := b[i].size - f.size; d != 0 {
+				r.set(func() { r.total += d })
+			}
+		}
+	}
 	var missing []adbFile
 	r.set(func() {
 		r.cur, r.live, r.packed, r.packedSum = "", 0, 0, 0
 		for _, f := range b {
+			if newer[f.remote] {
+				r.changed++
+			}
 			st, e := os.Stat(lp(f.local))
 			switch {
 			case e == nil && st.Size() == f.size:
@@ -718,13 +761,36 @@ func (a *app) adbPullBatch(r *mtpRun, serial string, b []adbFile, stop func() bo
 		}
 		return missing, nil
 	}
-	for _, f := range missing {
-		r.refuse(f.remote, "Android gibt sie nicht frei, vermutlich geschützt")
+	for i, f := range missing { // höchstens eine, geholt wurde sie allein
+		_, there, ok := adbLook(serial, f.remote)
+		if !ok && !adbAlive(serial) {
+			return missing[i:], nil
+		}
+		switch {
+		case ok && !there:
+			devLog("Am Handy nicht mehr da: %s", f.remote)
+			r.set(func() {
+				r.vanished++
+				r.total -= f.size
+				r.plan.total--
+			})
+		case partly[f.remote]: // es kommt etwas, aber nicht alles: neu anfordern
+			if r.byFile[f.remote]++; r.byFile[f.remote] < adbTries {
+				rest = append(rest, f)
+			} else {
+				r.refuse(f.remote, fmt.Sprintf("kam %d-mal unvollständig an", adbTries))
+			}
+		default:
+			r.refuse(f.remote, "Android gibt sie nicht frei, vermutlich geschützt")
+			if ok {
+				r.final[f.remote] = true
+			}
+		}
 	}
 	if len(missing) > 0 {
-		devLog("%d Dateien fehlgeschlagen in %s (%v)", len(missing), dir, pullErr)
+		devLog("%d Dateien nicht angekommen in %s (%v)", len(missing), dir, pullErr)
 	}
-	return nil, nil
+	return rest, nil
 }
 
 // phoneUse: womit der Speicher des Handys belegt ist, laut Android selbst (geht

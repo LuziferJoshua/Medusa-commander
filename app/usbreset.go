@@ -330,6 +330,9 @@ type mtpRun struct {
 	unread      []string // Ordner, die sich nicht öffnen ließen
 	phone       string   // womit das Handy laut Android belegt ist
 	failed      []string
+	final       map[string]bool // davon: Wiederholen hilft nicht, das Handy gibt sie nicht heraus
+	vanished    int             // am Handy während der Kopie gelöscht oder umbenannt
+	changed     int             // am Handy während der Kopie geändert, trotzdem vollständig kopiert
 	scan        folderScan
 	resp        time.Duration // so lange darf das Handy mitten in einer Datei schweigen (0 = 90 s)
 	moreStall   time.Duration // Countdown „keine Antwort“ oder „Einlesen“ von Hand verlängert ...
@@ -385,7 +388,7 @@ type mtpRun struct {
 
 func newMtpRun(title, dev string) *mtpRun {
 	now := time.Now()
-	r := &mtpRun{title: title, dev: dev, known: map[string]int64{}, byFile: map[string]int{}, alone: map[string]bool{}, slowBy: map[string]int{}, batSize: 1, start: now, act: now}
+	r := &mtpRun{title: title, dev: dev, known: map[string]int64{}, byFile: map[string]int{}, final: map[string]bool{}, alone: map[string]bool{}, slowBy: map[string]int{}, batSize: 1, start: now, act: now}
 	r.pace.span = time.Minute
 	r.sizes.add(now, 0, 0)
 	r.pace.add(now, 0, 0)
@@ -1365,6 +1368,7 @@ func (a *app) mtpCopyOnce(title, dev string, src []source, whole bool, jobs []mt
 	if err != nil && err != errCancelled {
 		doneSound(err, 0)
 		a.message(title, "⚠ "+err.Error()+"\n\nBis dahin:"+strings.TrimPrefix(r.summary(false), "Fertig.")+took+extra)
+		a.missWhat = ""
 		return copyBroke, r.listPath(jobs[0].dst)
 	}
 	if whole {
@@ -1374,6 +1378,7 @@ func (a *app) mtpCopyOnce(title, dev string, src []source, whole bool, jobs []mt
 	devLog("schon da: %d Byte, nicht lesbare Ordner: %v", r.hadBytes, r.unread)
 	doneSound(err, r.missing(err == errCancelled))
 	a.message(title, r.allHere(r.summary(err == errCancelled), err)+took+extra)
+	a.missWhat = r.misses()
 	return r.missing(err == errCancelled), r.listPath(jobs[0].dst)
 }
 
@@ -1405,6 +1410,18 @@ func (r *mtpRun) summary(cancelled bool) string {
 		if r.most > 0 {
 			s += fmt.Sprintf("\nJetzt höchstens %d Dateien auf einmal.", r.most)
 		}
+	}
+	switch n := r.changed; {
+	case n == 1:
+		s += "\n\n1 Datei änderte sich während der Kopie. Sie ist mit ihrem neueren Stand dabei."
+	case n > 1:
+		s += fmt.Sprintf("\n\n%d Dateien änderten sich während der Kopie. Sie sind mit ihrem\nneueren Stand dabei.", n)
+	}
+	switch n := r.vanished; {
+	case n == 1:
+		s += "\n\n1 Datei wurde während der Kopie am Handy gelöscht oder umbenannt."
+	case n > 1:
+		s += fmt.Sprintf("\n\n%d Dateien wurden während der Kopie am Handy gelöscht oder umbenannt.", n)
 	}
 	if n := len(r.failed); n > 0 {
 		s += fmt.Sprintf("\n\n%d Dateien ließen sich NICHT kopieren:\n", n) + strings.Join(r.failed[:min(n, 8)], "\n")

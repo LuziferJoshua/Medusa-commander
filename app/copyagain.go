@@ -8,8 +8,9 @@ import (
 )
 
 // Nach der Abschlussmeldung einer Handy-Kopie: Fehlt etwas, fragt Medusa, ob
-// wiederholt oder beendet werden soll. Ist alles da, ist einfach Schluss. Beim Wiederholen vergleicht Medusa noch einmal alles mit dem Ziel und
-// holt nur, was fehlt.
+// wiederholt oder beendet werden soll. Ist alles da, ist einfach Schluss, ebenso
+// wenn nur fehlt, was das Handy grundsätzlich nicht herausgibt. Beim Wiederholen
+// vergleicht Medusa noch einmal alles mit dem Ziel und holt nur, was fehlt.
 
 // Ergebnis eines Durchgangs, sonst die Zahl der Dateien und Ordner, die fehlen.
 const (
@@ -21,31 +22,65 @@ func (r *mtpRun) missing(cancelled bool) int {
 	if cancelled {
 		return copyEnded
 	}
-	return len(r.failed) + len(r.unread)
+	return len(r.again())
+}
+
+// again: was beim Wiederholen noch kommen könnte.
+func (r *mtpRun) again() (l []string) {
+	for _, f := range r.failed {
+		if !r.final[f] {
+			l = append(l, f)
+		}
+	}
+	for _, d := range r.unread {
+		if d != "data" && d != "obb" { // Android/data und Android/obb sperrt Android immer
+			l = append(l, d)
+		}
+	}
+	return l
+}
+
+// misses: die ersten davon mit Grund, für die Rückfrage.
+func (r *mtpRun) misses() (s string) {
+	l := r.again()
+	for _, f := range l[:min(len(l), 4)] {
+		s += "\n  " + tail(f, 66)
+		if why := r.reason[f]; why != "" {
+			s += "\n    " + why
+		}
+	}
+	if len(l) > 4 {
+		s += "\n  ..."
+	}
+	return s
 }
 
 // allHere: Fehlt nichts, steht das gleich am Anfang der Abschlussmeldung.
 func (r *mtpRun) allHere(s string, err error) string {
 	if rest, ok := strings.CutPrefix(s, "Fertig."); ok && err == nil && r.missing(false) == 0 && r.files+r.had > 0 {
+		if len(r.failed)+len(r.unread) > 0 {
+			return "✔ Fertig. Alles, was das Handy herausgibt, ist heruntergeladen." + rest
+		}
 		return "✔ Fertig. Alle Dateien sind vollständig heruntergeladen." + rest
 	}
 	return s
 }
 
 // againText: round = so oft wurde schon wiederholt.
-func againText(miss, round int) string {
+func againText(miss, round int, what string) string {
 	still := ""
 	if round > 0 {
 		still = "immer noch "
 	}
+	what = strings.TrimSuffix("\n"+what, "\n")
 	const how = "\n\nBeim Wiederholen wird nur geholt, was am Ziel fehlt."
 	switch {
 	case miss == copyBroke:
 		return "⚠ Nicht vollständig: Der Vorgang kam " + still + "nicht bis zum Ende.\n\nMöchten Sie wiederholen oder beenden?" + how
 	case miss == 1:
-		return "⚠ Nicht vollständig: 1 Datei wurde " + still + "nicht heruntergeladen.\n\nMöchten Sie wiederholen oder beenden?" + how
+		return "⚠ Nicht vollständig: 1 Datei wurde " + still + "nicht heruntergeladen." + what + "\n\nMöchten Sie wiederholen oder beenden?" + how
 	case miss > 0:
-		return fmt.Sprintf("⚠ Nicht vollständig: %s Dateien oder Ordner wurden %snicht\nheruntergeladen.\n\nMöchten Sie wiederholen oder beenden?", thousands(int64(miss)), still) + how
+		return fmt.Sprintf("⚠ Nicht vollständig: %s Dateien oder Ordner wurden %snicht\nheruntergeladen.", thousands(int64(miss)), still) + what + "\n\nMöchten Sie wiederholen oder beenden?" + how
 	}
 	return ""
 }
@@ -62,14 +97,18 @@ func (a *app) copyLoop(title string, s *sorter, once func() (miss int, list stri
 		if list != "" {
 			lists = append(lists, list)
 		}
-		for _, l := range oldLists(lists, miss) { // überholte Listen dieses Vorgangs
+		have := miss
+		if list != "" { // die neueste Liste stimmt, auch wenn Wiederholen nichts bringt
+			have = max(have, 1)
+		}
+		for _, l := range oldLists(lists, have) { // überholte Listen dieses Vorgangs
 			os.Remove(lp(l))
 		}
 		a.reload()
 		if miss == 0 { // alles da: Die Fertigmeldung genügt
 			return
 		}
-		if a.choose(title, againText(miss, round), false, "Wiederholen", "Beenden") != 0 {
+		if a.choose(title, againText(miss, round, a.missWhat), false, "Wiederholen", "Beenden") != 0 {
 			return
 		}
 		devLog("Handy-Kopie wird wiederholt, Durchgang %d, vorher fehlten %d", round+2, miss)

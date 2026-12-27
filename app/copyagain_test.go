@@ -11,7 +11,7 @@ func TestAgain(t *testing.T) {
 		miss, round int
 		want        string
 	}{{3, 0, "3 Dateien"}, {3, 2, "immer noch nicht"}, {1, 1, "1 Datei wurde immer noch"}, {copyBroke, 0, "nicht bis zum Ende"}} {
-		if s := againText(c.miss, c.round); !strings.Contains(s, c.want) {
+		if s := againText(c.miss, c.round, "\n  x.jpg"); !strings.Contains(s, c.want) {
 			t.Error(c, s)
 		}
 	}

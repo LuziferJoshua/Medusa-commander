@@ -23,6 +23,7 @@ const credit = "powered by Lucifer Joshua — I Am!"
 
 type app struct {
 	defNews         atomic.Pointer[string]     // Ergebnis des Nachsehens bei Defender, noch nicht gezeigt
+	missWhat        string                     // was bei der letzten Handy-Kopie fehlt, für die Rückfrage
 	defAsked        bool                       // vor dem Geschwindigkeitstest schon nach Defender gefragt
 	tipAsked        map[string]bool            // seit dem Start schon nach der Dateiübertragung gefragt
 	devSeen         atomic.Pointer[[2]devView] // für watchDeviceRefresh, siehe shareDev

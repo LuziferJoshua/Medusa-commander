@@ -610,6 +610,9 @@ func (a *app) sortCopied(r *mtpRun) string {
 	for i, f := range r.failed { // in der Meldung: Pfad am Handy
 		if n := s.rel(f); n != f {
 			r.failed[i], r.reason[n] = n, r.reason[f]
+			if r.final[f] {
+				r.final[n] = true
+			}
 		}
 	}
 	return s.text()
