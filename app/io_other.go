@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -31,6 +32,9 @@ func openWrite(path string, size int64, direct bool) (*ioFile, error) {
 	f, err := os.Create(path)
 	if err == nil && size > 0 {
 		err = f.Truncate(size)
+		if errors.Is(err, syscall.EPERM) { // FAT über FUSE: dann ohne Reservieren
+			err = nil
+		}
 	}
 	return &ioFile{f: f, direct: direct}, err
 }
@@ -45,8 +49,10 @@ func (f *ioFile) seek(off int64) error { _, err := f.f.Seek(off, 0); return err 
 func (f *ioFile) write(b []byte) error { _, err := f.f.Write(b); return err }
 func (f *ioFile) flush() error         { return f.f.Sync() }
 func (f *ioFile) finish(size int64, src *ioFile) error {
-	if err := f.f.Truncate(size); err != nil {
-		return err
+	if st, err := f.f.Stat(); err != nil || st.Size() != size { // FAT über FUSE kann nicht kürzen
+		if err := f.f.Truncate(size); err != nil {
+			return err
+		}
 	}
 	f.closed = true
 	if err := f.f.Close(); err != nil {
@@ -68,6 +74,8 @@ func allocAligned(n int) ([]byte, error) { return make([]byte, n), nil }
 func freeAligned([]byte)                 {}
 func replaceFile(a, b string) error      { return os.Rename(a, b) }
 func copyAttributes(a, b string)         {}
+func isLocked(err error) bool            { return errors.Is(err, syscall.ETXTBSY) }
+func isDefect(err error) bool            { return errors.Is(err, syscall.EIO) }
 func isNameErr(err error) bool           { return errors.Is(err, syscall.ENAMETOOLONG) }
 func isDiskFull(err error) bool          { return errors.Is(err, syscall.ENOSPC) }
 func listDrives() []driveInfo {
@@ -82,6 +90,29 @@ func listDrives() []driveInfo {
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice
 	return out
 }
+
+// isCannotMake: Der FAT-Treiber im Test meldet einen vollen Ordner als EPERM.
+func isCannotMake(err error) bool {
+	return os.Getenv("MEDUSA_FAT") != "" && errors.Is(err, syscall.EPERM)
+}
+
+// Zum Testen: MEDUSA_FAT=/ordner behandelt alles darunter wie ein FAT-Laufwerk.
+func volKey(path string) string {
+	if d := os.Getenv("MEDUSA_FAT"); d != "" && (path == d || strings.HasPrefix(path, d+"/")) {
+		return d
+	}
+	return "/"
+}
+
+func readVolume(root string) volLimit {
+	if root == "/" {
+		return newVolLimit("", 0, 0)
+	}
+	var s syscall.Statfs_t
+	syscall.Statfs(root, &s)
+	return newVolLimit("FAT", 255, int64(s.Bsize))
+}
+
 func freeSpace(dir string) (int64, int64) {
 	var s syscall.Statfs_t
 	for syscall.Statfs(dir, &s) != nil {

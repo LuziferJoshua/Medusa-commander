@@ -322,6 +322,11 @@ func (a *app) adbCopyOnce(title, serial string, whole bool, jobs []adbJob, after
 					r.done += f.size
 					continue
 				}
+				if e := checkSize(&fileItem{dst: f.local, size: f.size}); e != nil { // sonst bräche alles ab
+					r.total -= f.size
+					r.refuse(f.remote, e.Error())
+					continue
+				}
 				todo = append(todo, f)
 				if kindOf(f.local) != 0 && r.sort == nil {
 					ch.files(f.local)

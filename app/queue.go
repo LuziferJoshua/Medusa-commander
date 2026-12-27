@@ -27,6 +27,7 @@ type task struct {
 	done        bool
 	costKey     string    // Quelle und Ziel, für die Schätzung beim nächsten Mal
 	avg         pace      // wirkliches Tempo
+	proto       bool      // danach das vollständige Kopierprotokoll zeigen
 	group       *fixGroup // aus der Liste „Zu lange Namen“
 	sizes       avgWin    // Durchschnittsgröße der letzten 30 s
 }
@@ -141,6 +142,8 @@ func (a *app) runQueue() {
 				g.files++
 				g.bytes += t.plan.bytes
 				rep, show = g.report()
+			} else if !g.closed { // steht in der Liste
+				show = false
 			}
 			last = last && g.closed
 		}

@@ -56,7 +56,7 @@ func TestLongNames(t *testing.T) {
 		t.Error(n)
 	}
 	for in, want := range map[string]string{"a.txt": "a (2).txt", "b": "b (2)", "c.tar.gz": "c.tar (2).gz"} {
-		if g := numbered(in, 2); g != want {
+		if g := numbered("", in, 2); g != want {
 			t.Error(g)
 		}
 	}

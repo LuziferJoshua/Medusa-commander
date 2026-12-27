@@ -388,7 +388,7 @@ func (s *sorter) place(from, dir, name string, size int64, mtime time.Time) (to 
 	for n := 1; ; n++ {
 		to = filepath.Join(dir, name)
 		if n > 1 {
-			to = filepath.Join(dir, numbered(name, n))
+			to = filepath.Join(dir, numbered(dir, name, n))
 		}
 		if strings.EqualFold(filepath.Join(s.dst, to), from) { // liegt schon richtig
 			s.moved++

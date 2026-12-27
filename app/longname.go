@@ -37,21 +37,22 @@ func cutName(s string, n int, size func(string) int) string {
 // werden Bytes: So passt der Name auch auf ein Netzlaufwerk mit Linux.
 func addName(path, suffix string) string {
 	dir, name := filepath.Split(path)
-	if len(name+suffix) <= maxName {
+	most := volOf(path).nameMax(name)
+	if len(name+suffix) <= most {
 		return path + suffix
 	}
 	h := fnv.New64a()
 	h.Write([]byte(name))
 	suffix = fmt.Sprintf("~%016x%s", h.Sum64(), suffix)
-	return dir + cutName(name, maxName-len(suffix), byteLen) + suffix
+	return dir + cutName(name, most-len(suffix), byteLen) + suffix
 }
 
 // numbered macht aus „Name.ext“ „Name (2).ext“ und kürzt dafür den Namen, wenn nötig.
-func numbered(name string, n int) string {
+func numbered(dir, name string, n int) string {
 	x := filepath.Ext(name)
 	if nameLen(x) > 40 { // Punkt mitten im Text, keine Endung
 		x = ""
 	}
 	tail := fmt.Sprintf(" (%d)%s", n, x)
-	return cutName(strings.TrimSuffix(name, x), maxName-nameLen(tail), nameLen) + tail
+	return cutName(strings.TrimSuffix(name, x), volOf(dir).nameMax(name)-nameLen(tail), nameLen) + tail
 }

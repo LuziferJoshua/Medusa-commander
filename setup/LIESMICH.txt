@@ -55,6 +55,11 @@ SPEZIALFUNKTIONEN
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung
     (HDD/SSD/USB/CD/Netzwerk/RAM-Disk).
+  • Kopierprotokoll: Nach der Kopie steht jede Datei mit ihrem Ergebnis da
+    (kopiert, identisch, ersetzt, Duplikat, ausgelassen, defekt ...).
+  • Zu lange Namen: Liste zum Umbenennen, Kürzen oder Auslassen, sobald alle
+    Kopien fertig sind. Der Grund steht dabei (Ziellaufwerk oder tieferer Ordner).
+  • Kennt die Grenzen alter Formate wie FAT16, FAT32 und UDF.
   • Duplikate finden, auch auf ganzen Laufwerken: gleiche Größe, dann
     Inhalt. Windows- und Programmordner bleiben außen vor. Gelöscht wird
     nach Rückfrage und nur in den Papierkorb.

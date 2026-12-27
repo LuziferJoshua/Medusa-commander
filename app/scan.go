@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -17,10 +18,13 @@ type fileItem struct {
 	src, dst string
 	size     int64
 	mtime    time.Time
-	conflict bool // Ziel existiert und ist anders
-	newer    bool // Quelle ist neuer als Ziel
-	larger   bool // Quelle ist größer als Ziel
-	dir      int  // Nummer des Ordners in der Reihenfolge von oben nach unten
+	conflict bool  // Ziel existiert und ist anders
+	newer    bool  // Quelle ist neuer als Ziel
+	larger   bool  // Quelle ist größer als Ziel
+	id       int32 // Platz im Auftrag, fürs Protokoll
+	oldSize  int64 // bei conflict: was am Ziel liegt
+	oldTime  time.Time
+	dir      int // Nummer des Ordners in der Reihenfolge von oben nach unten
 }
 
 type dirItem struct {
@@ -36,6 +40,12 @@ type plan struct {
 	identical int
 	sameBytes int64 // ihre Größe
 	conflicts int
+	keepSkips bool       // Übersprungenes fürs Kopierprotokoll merken
+	skips     []skipItem // siehe dort
+	skipWhy   map[int]string
+	res       []uint8          // Ergebnis je Datei (st…)
+	reasons   map[int32]string // Grund je Datei
+	resMu     *sync.Mutex
 	problems  []string // Hinweise und Fehler beim Einlesen
 }
 
@@ -163,6 +173,7 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 		var files []func() error
 		for _, e := range entries {
 			if driveRoot && systemNames[strings.ToLower(e.Name())] {
+				s.p.skip(filepath.Join(src, e.Name()), -1, me, stSys)
 				continue
 			}
 			in, err := e.Info()
@@ -202,6 +213,7 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 			s.saved++
 			s.p.identical++
 			s.p.sameBytes += it.size
+			s.p.skip(src, it.size, dir, stSame)
 			return nil
 		}
 	}
@@ -215,12 +227,13 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 			return nil
 		}
 		diff := it.mtime.Sub(have.ModTime())
-		if have.Mode().IsRegular() && have.Size() == it.size && diff.Abs() <= 2*time.Second {
+		if have.Mode().IsRegular() && have.Size() == it.size && sameTime(&it, have.ModTime()) {
 			s.p.identical++
 			s.p.sameBytes += it.size
+			s.p.skip(src, it.size, dir, stSame)
 			return nil
 		}
-		it.conflict = true
+		it.conflict, it.oldSize, it.oldTime = true, have.Size(), have.ModTime()
 		it.newer = diff > 2*time.Second
 		it.larger = it.size > have.Size()
 		s.p.conflicts++
@@ -255,17 +268,20 @@ func (p *plan) apply(po policy) int {
 				if !f.larger { // Quelle nicht größer -> vorhandene behalten
 					skipped++
 					p.bytes -= f.size
+					p.kept(&f, f.dir)
 					continue
 				}
 			case policyNewer:
 				if !f.newer { // Quelle nicht neuer -> vorhandene behalten
 					skipped++
 					p.bytes -= f.size
+					p.kept(&f, f.dir)
 					continue
 				}
 			default: // policySkip: abweichende überspringen, vorhandene behalten
 				skipped++
 				p.bytes -= f.size
+				p.kept(&f, f.dir)
 				continue
 			}
 		}
@@ -280,7 +296,7 @@ func (p *plan) apply(po policy) int {
 func freeDupName(dst string, taken map[string]bool) string {
 	dir, name := filepath.Split(dst)
 	for i := 1; ; i++ {
-		cand := dir + numbered(name, i)
+		cand := dir + numbered(dir, name, i)
 		if taken[cand] {
 			continue
 		}

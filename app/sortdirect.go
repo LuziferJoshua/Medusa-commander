@@ -250,7 +250,7 @@ func (s *sorter) aim(local, name string, size int64, mtime time.Time) (path stri
 	for n := 1; ; n++ {
 		to := filepath.Join(dir, name)
 		if n > 1 {
-			to = filepath.Join(dir, numbered(name, n))
+			to = filepath.Join(dir, numbered(dir, name, n))
 		}
 		if _, taken := s.owner[strings.ToLower(to)]; taken && (n > 1 || s.owner[strings.ToLower(to)] != id) {
 			continue

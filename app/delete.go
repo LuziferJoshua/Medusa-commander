@@ -99,7 +99,7 @@ func fixNames(paths []string) (n int) {
 		for i := 1; i < 1000; i++ {
 			to := dir + good
 			if i > 1 {
-				to = dir + numbered(good, i)
+				to = dir + numbered(dir, good, i)
 			}
 			if _, err := os.Lstat(lp(to)); os.IsNotExist(err) {
 				if err := os.Rename(lp(p), lp(to)); err != nil {

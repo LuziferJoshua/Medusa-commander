@@ -31,7 +31,7 @@ func TestDialogHelpAll(t *testing.T) {
 		t.Skip("kein Quelltext da")
 	}
 	nField, nBtn, nInput, nList := 0, 0, 0, 0
-	used := map[string]bool{}
+	used := map[string]bool{"Name ändern": true, "Alle automatisch kürzen": true, "Alle kopieren": true, "Auslassen": true, "Doch nehmen": true} // Knöpfe unter der Liste langer Namen
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue

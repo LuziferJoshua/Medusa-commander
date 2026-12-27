@@ -89,6 +89,7 @@ type app struct {
 	jobsMu          sync.Mutex
 	jobs            []*task
 	jobReports      []jobReport
+	longWait        []longItem // zu lange Namen, bis alle Aufträge fertig sind
 	jobWake         chan struct{}
 	driveMu         sync.Mutex
 	pendingDrives   []string
@@ -248,11 +249,21 @@ func Run(s tcl.Screen) {
 				a.cfg.CopyCost = m
 				a.cfg.save()
 			}
-			a.showReport(r)
-			if len(r.badNames) > 0 {
-				a.fixNames(r.task, r.badNames)
+			proto := r.task != nil && r.task.proto
+			if !proto || r.bad || r.task.j.cancelled.Load() { // sonst steht alles im Protokoll
+				a.showReport(r)
+			}
+			for _, f := range r.badNames {
+				a.longWait = append(a.longWait, longItem{f, r.task})
+			}
+			if proto {
+				a.showCopyLog(r.task.copyLog(r.title), r.text)
 			}
 			a.reload() // Zielpanel zeigt die kopierten Dateien sofort
+			needDraw = true
+		}
+		if l := a.longReady(); len(l) > 0 {
+			a.fixNames(l)
 			needDraw = true
 		}
 		if root, ok := a.popNewDrive(); ok {
@@ -1141,6 +1152,9 @@ func (a *app) driveMenu(i int) {
 			size = human(d.free) + " frei von " + human(d.total)
 		}
 		tag := cmp.Or(driveTag(d, a.driveDisk), d.kind)
+		if v := volOf(d.root); d.kind != "Netz" && v.fs != "" && v.fs != "NTFS" {
+			tag += " " + v.title()
+		}
 		items[n] = fmt.Sprintf(" %-3s %s %-8s %s", d.root[:min(2, len(d.root))], fit(d.label, 18), tag, size)
 		if isInside(a.p[i].path, d.root) || samePath(a.p[i].path, d.root) {
 			sel = n

@@ -27,6 +27,7 @@ type diskInfo struct {
 	health     int    // -1 unbekannt, 0 gut, 1 Warnung, 2 kritisch
 	healthNote string
 	bytes      int64 // Gesamtgröße
+	ram        bool  // liegt im Arbeitsspeicher
 }
 
 const (
@@ -141,6 +142,8 @@ func driveNames(drives []driveInfo, disk func(string) diskInfo) (out []string) {
 
 func (d diskInfo) media() string {
 	switch {
+	case d.ram:
+		return ramDisk
 	case d.nvme():
 		return "SSD NVMe"
 	case d.bus == "SATA" && !d.rotating && strings.Contains(strings.ToUpper(d.model), "SSD"):
@@ -239,6 +242,7 @@ type config struct {
 	Work         []string // zuletzt bearbeitete Arbeitsverzeichnisse (max. 10)
 	TreeL, TreeR bool
 	CPUMax       int    // Handy-Kopien bremsen ab dieser CPU-Last, 0 = nie
+	NoProto      bool   // nach der Kopie kein vollständiges Protokoll zeigen
 	DelMode      int    // Löschen: delAskBin, delAskWipe oder delWindows
 	NoDefAsk     bool   // vor Handy-Kopien nicht mehr vor Defender warnen
 	DefenderSeen string // Ergebnis der letzten Defender-Prüfung beim Start

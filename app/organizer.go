@@ -203,6 +203,7 @@ type sortJob struct {
 	whole  bool            // auch Programm-, Projekt- und DVD-Ordner
 	move   bool
 	same   int                 // sameNumber ...
+	log    bool                // Übersprungenes fürs Protokoll merken
 	music  []string            // eigene Ebenen für Musik mit Tags (nur byKind)
 	taken  map[string]fileItem // Zielpfad (klein) → was dorthin kommt, auch aus wartenden Aufträgen
 }
@@ -285,6 +286,7 @@ func (a *app) organizeFrom(src []source) {
 		a.message(title, "Das geht bei diesem Gerät nicht direkt.\nBitte erst auf den PC kopieren und dort sortieren.")
 		return
 	}
+	noProto := a.cfg.NoProto
 	job := sortJob{target: sortTarget(src, other), same: a.cfg.SortSame}
 	c, kind := a.cfg.SortLast, 0
 	if !a.cfg.SortYear { // „Art / Jahr“ steht jetzt an erster Stelle
@@ -351,6 +353,7 @@ func (a *app) organizeFrom(src []source) {
 			return "liegen lassen"
 		}, func(int) { c.Other = !c.Other }, "Dateiarten, die Medusa nicht zuordnen kann, etwa Spielstände oder einzelne Programme. Gilt für „Art und Aufnahmedatum“."},
 		sameField(&job.same),
+		protoField(&noProto),
 		{"Aktion", func() string {
 			if job.move {
 				return "verschieben"
@@ -390,8 +393,9 @@ func (a *app) organizeFrom(src []source) {
 		}
 		break
 	}
-	if a.cfg.SortSame != job.same {
-		a.cfg.SortSame = job.same
+	job.log = !noProto
+	if a.cfg.SortSame != job.same || a.cfg.NoProto != noProto {
+		a.cfg.SortSame, a.cfg.NoProto = job.same, noProto
 		a.cfg.save()
 	}
 	if a.cfg.SortLast != c {
@@ -462,12 +466,17 @@ func (a *app) organizeFrom(src []source) {
 		if len(left) > 0 {
 			t += fmt.Sprintf("\n\n⚠ %d ließen sich nicht verschieben und liegen noch am alten Platz:\n%s", len(left), strings.Join(left[:min(len(left), 6)], "\n"))
 		}
-		a.message(title, t)
+		if noProto || err != nil || len(left) > 0 {
+			a.message(title, t)
+		}
+		if !noProto {
+			a.showCopyLog(newCopyLog(p, title, true, nil), t)
+		}
 		return
 	}
 	o, _ := a.cfg.suggest(inspectDisk(first), inspectDisk(nearest(job.target)), p)
 	o.Move = job.move
-	a.enqueue(&task{verb: "Sortieren", label: shorten(filepath.Base(first), 40), plan: p, opt: o, dst: job.target, src: src, sorted: job.taken})
+	a.enqueue(&task{verb: "Sortieren", label: shorten(filepath.Base(first), 40), plan: p, opt: o, dst: job.target, src: src, sorted: job.taken, proto: !noProto})
 	a.reload()
 }
 
@@ -524,6 +533,7 @@ func sameVolume(p *plan, target string) bool {
 func moveSorted(p *plan, src []source, stop func() bool, show func(string)) (done int, left []string, err error) {
 	from := map[string]bool{}
 	last := time.Time{}
+	p.number()
 	for i, f := range p.files {
 		if stop() {
 			err = errCancelled
@@ -546,9 +556,11 @@ func moveSorted(p *plan, src []source, stop func() bool, show func(string)) (don
 		if e != nil {
 			devLog("Sortieren: %s: %v", f.src, e)
 			left = append(left, tail(f.src, 60))
+			p.result(&f, errState(e), e.Error())
 			continue
 		}
 		done++
+		p.result(&f, stNew, "")
 		from[filepath.Dir(f.src)] = true
 	}
 	for d := range from {
@@ -557,6 +569,13 @@ func moveSorted(p *plan, src []source, stop func() bool, show func(string)) (don
 		}
 	}
 	return done, left, err
+}
+
+func fileSize(d fs.DirEntry) int64 {
+	if in, err := d.Info(); err == nil {
+		return in.Size()
+	}
+	return -1
 }
 
 func (f *sortFound) text() string {
@@ -584,7 +603,7 @@ func (f *sortFound) text() string {
 
 // plan liest die Quellen und bestimmt für jede Datei ihren Platz.
 func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, error) {
-	p := &plan{}
+	p := &plan{keepSkips: j.log}
 	var found sortFound
 	now := time.Now()
 	if j.taken == nil {
@@ -601,8 +620,11 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		return h
 	}
 	n, last := 0, now
-	put := func(path, dst string, in fs.FileInfo, over bool) {
-		it := fileItem{src: path, dst: dst, size: in.Size(), mtime: in.ModTime(), conflict: over}
+	put := func(path, dst string, in, old fs.FileInfo) {
+		it := fileItem{src: path, dst: dst, size: in.Size(), mtime: in.ModTime(), conflict: old != nil}
+		if old != nil {
+			it.oldSize, it.oldTime = old.Size(), old.ModTime()
+		}
 		j.taken[strings.ToLower(dst)] = it
 		p.files = append(p.files, it)
 		p.bytes += it.size
@@ -620,6 +642,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		ext := strings.TrimPrefix(filepath.Ext(low), ".")
 		if sysJunk(name) {
 			found.system++
+			p.skip(path, fileSize(d), -1, stSys)
 			return nil
 		}
 		if j.way == byTags && !audioExt[ext] || j.way != byTags && !extAllowed(name, j.exts) {
@@ -628,6 +651,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		in, err := d.Info()
 		if err != nil {
 			found.problems = append(found.problems, path)
+			p.skip(path, -1, -1, stLock)
 			return nil
 		}
 		ctx := sortCtx{mtime: in.ModTime(), base: name}
@@ -642,6 +666,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		ctx.kind = sortKindPC(rel)
 		if ctx.kind == sortOther && j.way == byKind && !j.other {
 			found.other++
+			p.skip(path, in.Size(), -1, stKind)
 			return nil
 		}
 		switch j.way {
@@ -693,6 +718,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				if st, err := os.Lstat(lp(old)); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
 					if h := sum(path); h != "" && h == sum(old) {
 						found.same++
+						p.skip(path, in.Size(), -1, stTwin)
 						return nil
 					}
 				}
@@ -701,10 +727,11 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		for i := 1; ; i++ {
 			dst := filepath.Join(dir, name)
 			if i > 1 {
-				dst = filepath.Join(dir, numbered(name, i))
+				dst = filepath.Join(dir, numbered(dir, name, i))
 			}
 			if samePath(path, dst) {
 				found.placed++
+				p.skip(path, in.Size(), -1, stPlaced)
 				return nil
 			}
 			key := strings.ToLower(dst)
@@ -717,7 +744,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 					size, old = st.Size(), st
 				}
 			} else if os.IsNotExist(err) {
-				put(path, dst, in, false)
+				put(path, dst, in, nil)
 				if small {
 					found.small++
 				}
@@ -730,6 +757,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				return nil
 			} else {
 				found.problems = append(found.problems, path)
+				p.skip(path, in.Size(), -1, stLock)
 				return nil
 			}
 			if samePath(there, path) { // dieselbe Datei doppelt ausgewählt
@@ -738,15 +766,17 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			if size == in.Size() {
 				if h := sum(path); h != "" && h == sum(there) {
 					found.same++
+					p.skip(path, in.Size(), -1, stTwin)
 					return nil
 				}
 			}
 			if i == 1 && old != nil && j.same != sameNumber && !inSrc(dst) {
 				if j.same == sameOver || j.same == sameNewer && newerThan(in.ModTime(), old.ModTime()) {
-					put(path, dst, in, true)
+					put(path, dst, in, old)
 					found.over++
 				} else {
 					found.stay++
+					p.kept(&fileItem{src: path, size: in.Size(), mtime: in.ModTime(), oldSize: old.Size(), oldTime: old.ModTime()}, -1)
 				}
 				return nil
 			}
@@ -773,6 +803,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			}
 			if err != nil {
 				found.problems = append(found.problems, path)
+				p.skip(path, -1, -1, stLock)
 				if d != nil && d.IsDir() {
 					return fs.SkipDir
 				}
@@ -784,6 +815,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 					return fs.SkipDir
 				}
 				if fp != base && !j.whole && keepDir(path) != "" {
+					p.skip(path, -1, -1, stWhole)
 					if found.kept++; len(found.keptName) < 3 {
 						found.keptName = append(found.keptName, d.Name())
 					}

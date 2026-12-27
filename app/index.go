@@ -148,7 +148,7 @@ func idxEntries(files []idxFile, root, id, prefix string) (out []entry) {
 func indexDrivesNow() []driveInfo {
 	var out []driveInfo
 	for _, d := range listDrives() {
-		if (d.kind == "Fest" || d.kind == "Wechsel" || d.kind == "Netz") && filepath.VolumeName(d.root) != "" {
+		if (d.kind == "Fest" || d.kind == "Wechsel" || d.kind == ramDisk || d.kind == "Netz") && filepath.VolumeName(d.root) != "" {
 			out = append(out, d)
 		}
 	}

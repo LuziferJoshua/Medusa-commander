@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 )
 
 // Fahrplan fürs Ziel: Eine mechanische Platte muss für jede Frage „Gibt es die
@@ -83,5 +82,5 @@ func (d *destDir) same(it *fileItem) bool {
 		return false
 	}
 	in, err := e.Info()
-	return err == nil && in.Size() == it.size && it.mtime.Sub(in.ModTime()).Abs() <= 2*time.Second
+	return err == nil && in.Size() == it.size && sameTime(it, in.ModTime())
 }

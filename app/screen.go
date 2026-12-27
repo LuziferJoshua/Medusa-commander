@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -358,7 +359,8 @@ func (a *app) inputOpt(title, label, value string, allowEmpty bool) (string, boo
 	return a.inputLine(title, label, value, allowEmpty, false, nil)
 }
 
-// inputNote: wie input, darunter steht zu jeder Eingabe eine Bemerkung.
+// inputNote: wie input, darunter steht laufend, was note zur Eingabe sagt. Mit „!“ am
+// Anfang erscheint es als Warnung.
 func (a *app) inputNote(title, label, value string, note func(string) string) (string, bool) {
 	return a.inputLine(title, label, value, false, false, note)
 }
@@ -369,13 +371,24 @@ func (a *app) inputSecret(title, label string) (string, bool) {
 }
 
 func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, note func(string) string) (string, bool) {
+	warn := ""
+	if i := strings.Index(label, "\n"); i >= 0 { // erste Zeile: Hinweis
+		warn, label = label[:i], label[i+1:]
+	}
 	e := lineEdit{}
 	e.set(value)
 	e.fresh = true
+	if note != nil { // hier wird gekürzt: gleich vor der Endung löschen
+		e.fresh = false
+		e.pos = len([]rune(strings.TrimSuffix(value, filepath.Ext(value))))
+	}
 	defer a.s.HideCursor()
 	for {
 		a.draw()
 		x, y, w := a.box(title, 70, 7, colDlg)
+		if warn != "" {
+			a.solid(x, y, fit(warn, w), colWarn, colDlg)
+		}
 		a.solid(x, y+1, fit(label, w), colDlgTx, colDlg)
 		s, c := e.view(w)
 		if secret {
@@ -384,7 +397,12 @@ func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, not
 		}
 		a.solid(x, y+2, s, colDir, colField)
 		if note != nil {
-			a.solid(x, y+3, fit(note(strings.TrimSpace(string(e.r))), w), colTitle, colDlg)
+			t, bad := strings.CutPrefix(note(strings.TrimSpace(string(e.r))), "!")
+			fg := colTitle
+			if bad {
+				fg = colWarn
+			}
+			a.solid(x, y+3, fit(t, w), fg, colDlg)
 		}
 		a.s.ShowCursor(x+c, y+2)
 		ez, sz := a.hintBar(x, y+4, "weiter")
@@ -465,9 +483,18 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 			rows = append(rows, row{i, s, n == len(parts)-1})
 		}
 	}
+	off := 0
 	for {
 		a.draw()
-		x, y, w := a.boxTips(title, 76, len(info)+len(rows)+6, colDlg)
+		// Ist das Fenster zu niedrig, rollen die Zeilen mit der Auswahl.
+		vis := clamp(a.h-1-len(info)-6, min(len(rows), 3), len(rows))
+		for i, r := range rows {
+			if r.field == sel {
+				off = clamp(off, i-vis+1, i)
+			}
+		}
+		off = clamp(off, 0, len(rows)-vis)
+		x, y, w := a.boxTips(title, 76, len(info)+vis+6, colDlg)
 		for i, l := range info {
 			c := colDlgTx
 			if strings.HasPrefix(l, "!") {
@@ -479,7 +506,7 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 			a.formDraw(x, y+len(info)-2, w)
 		}
 		y += len(info) + 1
-		for i, r := range rows {
+		for i, r := range rows[off : off+vis] {
 			f, value := fs[r.field], ""
 			if r.value {
 				value = "< " + f.value() + " >"
@@ -491,10 +518,16 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 			a.solid(x, y+i, fit(" "+r.label, col)+fit(value, w-col), fg, bg)
 			a.tip(x, y+i, w, f.help)
 		}
-		a.keepOut = rect{x - 2, y - len(info) - 2, w + 4, len(info) + len(rows) + 6}
+		if off > 0 {
+			a.solid(x+w-1, y, "▲", colMark, colDlg)
+		}
+		if off+vis < len(rows) {
+			a.solid(x+w-1, y+vis-1, "▼", colMark, colDlg)
+		}
+		a.keepOut = rect{x - 2, y - len(info) - 2, w + 4, len(info) + vis + 6}
 		fieldTop := y
-		hx := a.solid(x, y+len(rows)+1, "Pfeile/Klick ändern   ", colDim, colDlg)
-		ez, sz := a.hintBar(hx, y+len(rows)+1, start)
+		hx := a.solid(x, y+vis+1, "Pfeile/Klick ändern   ", colDim, colDlg)
+		ez, sz := a.hintBar(hx, y+vis+1, start)
 		switch ev := a.next().(type) {
 		case *tcl.EventKey:
 			if set := a.formDec[strings.TrimSpace(fs[sel].label)]; set != nil { // Zahl mit Komma
@@ -550,19 +583,24 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 		case *tcl.EventMouse:
 			click := ev.Buttons()&tcl.Button1 != 0 && prevBtn&tcl.Button1 == 0
 			prevBtn = ev.Buttons()
+			if b := ev.Buttons(); b&tcl.WheelUp != 0 {
+				sel = max(sel-1, 0)
+			} else if b&tcl.WheelDown != 0 {
+				sel = min(sel+1, len(fs)-1)
+			}
 			if !click {
 				break
 			}
 			typed, dec = 0, ""
 			mx, my := ev.Position()
-			hy := y + len(rows) + 1
+			hy := y + vis + 1
 			switch {
 			case my == hy && mx >= ez[0] && mx < ez[1]:
 				return true
 			case my == hy && mx >= sz[0] && mx < sz[1]:
 				return false
-			case my >= fieldTop && my < fieldTop+len(rows) && mx >= x && mx < x+w:
-				r := rows[my-fieldTop]
+			case my >= fieldTop && my < fieldTop+vis && mx >= x && mx < x+w:
+				r := rows[off+my-fieldTop]
 				sel = r.field
 				if !r.value {
 					break

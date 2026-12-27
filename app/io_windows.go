@@ -128,7 +128,10 @@ func (f *ioFile) finish(size int64, src *ioFile) error {
 	}
 	var c, a, w windows.Filetime
 	if windows.GetFileTime(src.h, &c, &a, &w) == nil {
-		windows.SetFileTime(f.h, &c, &a, &w)
+		if windows.SetFileTime(f.h, &c, &a, &w) != nil { // FAT kann nichts vor 1980
+			old := windows.NsecToFiletime(fatEpoch.Add(24 * time.Hour).UnixNano())
+			windows.SetFileTime(f.h, nil, nil, &old)
+		}
 	}
 	f.closed = true
 	return windows.CloseHandle(f.h)
@@ -192,6 +195,21 @@ func copyAttributes(from, to string) {
 	}
 }
 
+// isLocked: Ein anderes Programm hält die Datei fest.
+func isLocked(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
+// isDefect: Die Platte kann die Stelle nicht lesen, oder das Dateisystem ist beschädigt.
+func isDefect(err error) bool {
+	for _, e := range []error{windows.ERROR_CRC, windows.ERROR_SECTOR_NOT_FOUND, windows.ERROR_IO_DEVICE, windows.ERROR_FILE_CORRUPT, windows.ERROR_DISK_CORRUPT} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
 // isNameErr: Das Laufwerk nimmt diesen Namen nicht an (zu lang oder unerlaubte Zeichen).
 func isNameErr(err error) bool {
 	return errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(err, windows.ERROR_BUFFER_OVERFLOW)
@@ -225,6 +243,8 @@ func listDrives() []driveInfo {
 			d.kind = "Netz"
 		case windows.DRIVE_CDROM:
 			d.kind = "CD/DVD"
+		case windows.DRIVE_RAMDISK:
+			d.kind = ramDisk
 		default:
 			d.kind = "?"
 		}
@@ -235,15 +255,43 @@ func listDrives() []driveInfo {
 			}
 			d.free, d.total = freeSpace(root)
 		}
-		// Leeren Kartenleser / Wechsellaufwerk ohne Medium ausblenden.
-		if (d.kind == "Wechsel" || d.kind == "?") && d.total == 0 && d.label == "" {
-			continue
+		if d.kind == "Fest" && isRamName(dosDevice(root), "", d.label) {
+			d.kind = ramDisk
+		}
+		if d.kind != "Netz" && d.kind != "CD/DVD" && d.total == 0 && d.label == "" {
+			if d.kind == "Wechsel" { // leerer Kartenleser
+				continue
+			}
+			d.label = "(nicht formatiert)" // zum Beispiel eine frische RAM-Disk
 		}
 		out = append(out, d)
 	}
 	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // Handys/Tablets: MTP und USB-Debugging
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice (Apple)
 	return out
+}
+
+// isCannotMake: Windows bekommt keinen Eintrag mehr im Ordner unter (FAT).
+func isCannotMake(err error) bool { return errors.Is(err, windows.ERROR_CANNOT_MAKE) }
+
+func volKey(path string) string { return strings.ToUpper(filepath.VolumeName(path)) + `\` }
+
+var procDiskFree = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetDiskFreeSpaceW")
+
+func readVolume(root string) volLimit {
+	p, err := windows.UTF16PtrFromString(root)
+	if err != nil || root == `\` {
+		return newVolLimit("", 0, 0)
+	}
+	var name uint32
+	var fs [32]uint16
+	if windows.GetVolumeInformation(p, nil, 0, nil, &name, nil, &fs[0], uint32(len(fs))) != nil {
+		return newVolLimit("", 0, 0)
+	}
+	var perCluster, perSector, free, total uint32
+	procDiskFree.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&perCluster)), uintptr(unsafe.Pointer(&perSector)),
+		uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&total)))
+	return newVolLimit(windows.UTF16ToString(fs[:]), int(name), int64(perCluster)*int64(perSector))
 }
 
 func freeSpace(dir string) (free, total int64) {
@@ -267,6 +315,16 @@ const (
 	ioctlQueryProperty = 0x2D1400
 )
 
+// dosDevice: welcher Treiber hinter dem Buchstaben steckt, zum Beispiel \Device\ImDisk0.
+func dosDevice(root string) string {
+	p, _ := windows.UTF16PtrFromString(filepath.VolumeName(root))
+	var buf [512]uint16
+	if n, err := windows.QueryDosDevice(p, &buf[0], uint32(len(buf))); err != nil || n == 0 {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:])
+}
+
 func inspectDisk(path string) diskInfo {
 	d := diskInfo{number: -1}
 	vol := filepath.VolumeName(path)
@@ -276,10 +334,12 @@ func inspectDisk(path string) diskInfo {
 	}
 	root, _ := windows.UTF16PtrFromString(vol + `\`)
 	var serial uint32
-	if windows.GetVolumeInformation(root, nil, 0, &serial, nil, nil, nil, 0) == nil {
+	var label [260]uint16
+	if windows.GetVolumeInformation(root, &label[0], 260, &serial, nil, nil, nil, 0) == nil {
 		d.key = fmt.Sprintf("vol-%08X", serial)
 	}
 	_, d.bytes = freeSpace(vol + `\`)
+	d.ram = windows.GetDriveType(root) == windows.DRIVE_RAMDISK || isRamName(dosDevice(vol), "", windows.UTF16ToString(label[:]))
 	name, _ := windows.UTF16PtrFromString(`\\.\` + vol)
 	// Zugriff 0 genügt für die Abfrage: keine Administratorrechte nötig.
 	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)
@@ -306,12 +366,17 @@ func inspectDisk(path string) diskInfo {
 			return strings.TrimSpace(windows.ByteSliceToString(buf[off:n]))
 		}
 		d.model = strings.TrimSpace(str(12) + " " + str(16))
+		d.ram = d.ram || isRamName("", d.model, "")
 		d.bus = busName(buf[28])
 		d.conn = diskConn(h, d.number, d.bus)
 	}
 	q.id = 7 // StorageDeviceSeekPenaltyProperty
 	if windows.DeviceIoControl(h, ioctlQueryProperty, (*byte)(unsafe.Pointer(&q)), uint32(unsafe.Sizeof(q)), &buf[0], 12, &n, nil) == nil && n >= 9 {
 		d.rotating = buf[8] != 0
+	}
+	if d.ram {
+		d.rotating = false
+		return d // hat keine Gesundheitswerte
 	}
 	if !d.rotating && ((d.bus != "NVMe" && d.bytes >= 3<<40) || modelIsHDD(d.model)) {
 		d.rotating = true // große Platte oder HDD-Modellname: mechanisch (Seek-Penalty unzuverlässig)

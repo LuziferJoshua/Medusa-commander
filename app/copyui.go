@@ -230,8 +230,8 @@ func limitText(mb int) string {
 
 func (a *app) settings() {
 	o, st := a.cfg.Options, a.cfg.StartTest
-	rights, keep := a.cfg.AutoRights, a.cfg.KeepMark
-	fs := append(optionFields(&o), field{"Laufwerkstest beim Start", func() string {
+	rights, keep, noProto := a.cfg.AutoRights, a.cfg.KeepMark, a.cfg.NoProto
+	fs := append(optionFields(&o), protoField(&noProto), field{"Laufwerkstest beim Start", func() string {
 		return []string{"neue Laufwerke", "immer", "aus"}[st]
 	}, func(d int) { st = (st + d + 3) % 3 },
 		"Beim Programmstart die Laufwerke vermessen: nur neue (noch nicht getestete), immer, oder aus."},
@@ -248,7 +248,7 @@ func (a *app) settings() {
 			func(int) { keep = !keep },
 			"Windows markiert Dateien aus dem Internet und warnt beim Öffnen. Medusa entfernt die Markierung vorher.\n⚠ Damit entfällt auch die Warnung vor unbekannten Programmen. Nur Downloads öffnen, denen du vertraust."})
 	if a.form("Kopier-Einstellungen", []string{"Startwerte für neue Kopieraufträge"}, fs, "speichern") {
-		a.cfg.Options, a.cfg.StartTest, a.cfg.AutoRights, a.cfg.KeepMark = o, st, rights, keep
+		a.cfg.Options, a.cfg.StartTest, a.cfg.AutoRights, a.cfg.KeepMark, a.cfg.NoProto = o, st, rights, keep, noProto
 		a.cfg.save()
 	}
 }
@@ -330,6 +330,7 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 	}
 	from, to := inspectDisk(src[0].path), inspectDisk(dst)
 	var sc scanner
+	sc.p.keepSkips = !a.cfg.AutoCopy || !a.cfg.NoProto // bei Nachfrage lässt es sich noch einschalten
 	sc.mech = from.media() == "HDD" || to.media() == "HDD"
 	var p *plan
 	err := a.busy("Lese Verzeichnisse ein", func(stop func() bool, show func(string)) error {
@@ -379,10 +380,9 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 	if n := len(p.problems); n > 0 {
 		info = append(info, fmt.Sprintf("!%d Hinweise beim Einlesen (stehen im Protokoll)", n))
 	}
-	if free, total := freeSpace(dst); total > 0 && p.bytes > free {
-		info = append(info, fmt.Sprintf("!ACHTUNG: nur %s frei. Der Platz reicht nicht!", human(free)))
-	}
-	fs := optionFields(&o)
+	info = append(info, p.volumeInfo(dst)...)
+	noProto := a.cfg.NoProto
+	fs := append(optionFields(&o), protoField(&noProto))
 	if p.conflicts > 0 {
 		info = append(info, fmt.Sprintf("!%d Dateien gibt es am Ziel schon, aber anders", p.conflicts))
 		fs = append([]field{{"Vorhandene andere Dateien", func() string {
@@ -397,8 +397,15 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 			return
 		}
 	}
+	if noProto != a.cfg.NoProto {
+		a.cfg.NoProto = noProto
+		a.cfg.save()
+	}
+	if noProto {
+		p.keepSkips, p.skips = false, nil
+	}
 	skipped := p.apply(po)
-	t := &task{verb: verb, label: shorten(what, 40), plan: p, opt: o, skipped: skipped, dst: dst, src: src, costKey: copyCostKey(from, to)}
+	t := &task{verb: verb, label: shorten(what, 40), plan: p, opt: o, skipped: skipped, dst: dst, src: src, costKey: copyCostKey(from, to), proto: !noProto}
 	a.enqueue(t)
 	a.reload()
 	// Nicht automatisch ins Kopierfenster springen: der Benutzer soll weiter
@@ -690,7 +697,7 @@ func buildReport(j *job, skipped int, label string) jobReport {
 		t += "\n\nEinfach denselben Auftrag nochmal starten: Fertige Dateien werden übersprungen."
 	}
 	if n := len(j.badNames); n > 0 {
-		t += fmt.Sprintf("\n\nZu lange Namen: %d. Gleich kommt die Liste, dort kannst du sie umbenennen.", n)
+		t += fmt.Sprintf("\n\nZu lange Namen: %d. Die Liste zum Umbenennen kommt, sobald alle Kopieraufträge fertig sind.", n)
 	}
 	return jobReport{title: title, text: t, bad: bad, log: log, hasLog: len(j.errs)+len(j.plan.problems)+len(j.events) > 0, badNames: j.badNames}
 }
@@ -751,7 +758,7 @@ func (a *app) startTest() {
 	}
 	var cs []cand
 	for _, d := range listDrives() {
-		if d.kind != "Fest" || d.free < 2<<30 {
+		if !(d.kind == "Fest" && d.free >= 2<<30 || d.kind == ramDisk && d.free > 1<<30) {
 			continue
 		}
 		in := inspectDisk(d.root)
@@ -1124,7 +1131,7 @@ func (a *app) welcome() {
 	}
 	var roots []string
 	for _, d := range listDrives() {
-		if d.kind == "Fest" && d.free > 2<<30 {
+		if d.kind == "Fest" && d.free > 2<<30 || d.kind == ramDisk && d.free > 1<<30 {
 			roots = append(roots, d.root)
 		}
 	}

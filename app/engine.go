@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -82,6 +83,7 @@ type job struct {
 	restNo   int
 	events   []string
 	errs     []string
+	dirErrs  []string   // Fehler bei Ordnern
 	badNames []fileItem // Name geht am Ziel nicht
 	slots    [maxWorkers]*slot
 	nextFile int
@@ -225,6 +227,7 @@ func (j *job) run() {
 	if j.opt.TopDown {
 		j.plan.topDown()
 	}
+	j.plan.number()
 	if j.opt.DirsFirst {
 		j.dirStep.Store(1)
 		for i, d := range j.plan.dirs {
@@ -233,7 +236,7 @@ func (j *job) run() {
 				break
 			}
 			if err := j.ensureDir(d.dst); err != nil {
-				j.fail(d.dst, err)
+				j.failDir(d.dst, err)
 			}
 		}
 		j.dirStep.Store(0)
@@ -339,7 +342,7 @@ func (j *job) worker(id int) {
 		// einzelne Datei ein paar Mal erneut versuchen, bevor sie als Fehler gilt.
 		for tries := 0; j.opt.Device && err != nil && tries < 3 &&
 			!errors.Is(err, errCancelled) && !errors.Is(err, errStallRetry) &&
-			!j.cancelled.Load() && !isDiskFull(err); tries++ {
+			!j.cancelled.Load() && !isDiskFull(err) && !errors.Is(err, errTooBig) && !errors.Is(err, errBadName) && !errors.Is(err, errLongPath); tries++ {
 			s.phase.Store("neuer Versuch")
 			time.Sleep(time.Duration(tries+1) * 250 * time.Millisecond)
 			err = j.copyFile(f, s, &bufs)
@@ -352,6 +355,7 @@ func (j *job) worker(id int) {
 		case err == nil:
 			j.bytesOK.Add(f.size)
 			j.filesOK.Add(1)
+			j.plan.result(f, stNew, "")
 		case errors.Is(err, errStallRetry):
 			j.mu.Lock()
 			j.retry = append(j.retry, *f) // später von vorn kopieren
@@ -360,7 +364,8 @@ func (j *job) worker(id int) {
 		default:
 			j.done.Add(f.size - s.done.Load()) // Fortschritt trotzdem weiterführen
 			j.fail(f.src, err)
-			if errors.Is(err, errBadName) {
+			j.plan.result(f, errState(err), err.Error())
+			if errors.Is(err, errBadName) || errors.Is(err, errLongPath) {
 				j.mu.Lock()
 				j.badNames = append(j.badNames, *f)
 				j.mu.Unlock()
@@ -385,7 +390,7 @@ func (j *job) ensureDir(dir string) error {
 	if ok {
 		return nil
 	}
-	if err := os.MkdirAll(lp(dir), 0o777); err != nil {
+	if err := mkdirAll(dir); err != nil {
 		return err
 	}
 	j.mu.Lock()
@@ -478,6 +483,9 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	if err := j.ensureDir(filepath.Dir(f.dst)); err != nil {
 		return err
 	}
+	if err := cmp.Or(checkSize(f), checkPath(f)); err != nil {
+		return err
+	}
 	direct := f.size >= directMin && !j.opt.Device
 	r, err := openRead(f.src, direct)
 	if err != nil {
@@ -499,7 +507,7 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 		if isNameErr(err) {
 			return badName(f)
 		}
-		return err
+		return dirFull(f.dst, f.size, err)
 	}
 	committed := false
 	defer func() {
@@ -523,7 +531,7 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 			crc = crc32.Update(crc, crcTable, buf[:n])
 		}
 		if err := j.timedWrite(w, buf, n); err != nil {
-			return fmt.Errorf("Schreibfehler: %w", err)
+			return fmt.Errorf("%w: %w", errWrite, err)
 		}
 		total += int64(n)
 		s.done.Add(int64(n))
@@ -556,7 +564,7 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 			return err
 		}
 		if got != crc {
-			return errors.New("PRÜFSUMMENFEHLER: Kopie weicht von der Quelle ab")
+			return errCheck
 		}
 	}
 	j.wr.begin()
@@ -573,7 +581,9 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	if j.opt.Move {
 		r.close()
 		if err := os.Remove(lp(f.src)); err != nil {
-			j.fail(f.src, fmt.Errorf("kopiert, aber Quelle nicht löschbar: %w", err))
+			err = fmt.Errorf("kopiert, aber Quelle nicht löschbar: %w", err)
+			j.fail(f.src, err)
+			j.plan.result(f, stNew, err.Error())
 		}
 	}
 	return nil
@@ -588,7 +598,7 @@ func (j *job) alternate(r *ioFile, size int64, b *[]byte, put func([]byte, int) 
 		}
 		n, err := j.timedRead(r, buf)
 		if err != nil {
-			return fmt.Errorf("Lesefehler: %w", err)
+			return fmt.Errorf("%w: %w", errRead, err)
 		}
 		if n == 0 {
 			return nil
@@ -636,7 +646,7 @@ func (j *job) overlap(r *ioFile, size int64, bufs *[3][]byte, put func([]byte, i
 			}
 			n, err := j.timedRead(r, buf)
 			if err != nil {
-				full <- chunk{err: fmt.Errorf("Lesefehler: %w", err)}
+				full <- chunk{err: fmt.Errorf("%w: %w", errRead, err)}
 				return
 			}
 			if n == 0 {
@@ -681,7 +691,7 @@ func (j *job) checksum(path string, size int64, direct bool, s *slot, b *[]byte)
 		}
 		n, err := r.readFull(buf)
 		if err != nil {
-			return 0, fmt.Errorf("Prüflesen: %w", err)
+			return 0, fmt.Errorf("Kopie nicht lesbar, %w: %w", errRead, err)
 		}
 		if n == 0 {
 			break
@@ -696,7 +706,7 @@ func (j *job) finishDirs() {
 	j.dirStep.Store(2)
 	for _, d := range j.plan.dirs {
 		if err := j.ensureDir(d.dst); err != nil {
-			j.fail(d.dst, err)
+			j.failDir(d.dst, err)
 		}
 	}
 	for i := len(j.plan.dirs) - 1; i >= 0; i-- { // innere zuerst
