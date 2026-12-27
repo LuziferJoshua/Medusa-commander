@@ -229,6 +229,7 @@ const (
 	dragSplit = iota + 1 // Linie zwischen den Fenstern
 	dragLine             // Trennlinie rechts von Spalte j
 	dragHead             // Spaltenkopf j
+	dragZoom             // Größenregler unter den Symbolen
 )
 
 type dragState struct {
@@ -266,6 +267,24 @@ func (a *app) gripAt(x, y int) (kind, i, j int) {
 
 // dragStart: linke Taste gedrückt. done = Der Klick bedeutet sonst nichts mehr.
 func (a *app) dragStart(x, y int) (done bool) {
+	if p, z := a.p[a.paneAt(x)], a.zoomX[a.paneAt(x)]; !a.hidden && p.brief && !p.thumbs && z > 0 && y == a.h-5 && x >= z && x < z+runewidth.StringWidth(fullText) {
+		p.brief = false
+		return true
+	}
+	if i := a.paneAt(x); !a.hidden && a.p[i].thumbs && a.onZoomBar(i, x, y) {
+		switch at := x - a.zoomX[i]; {
+		case at < 3:
+			a.setTileStep(a.tileStep() - 1)
+		case at >= zoomBarW-3:
+			a.setTileStep(a.tileStep() + 1)
+		default:
+			a.zoomTo(i, x)
+			a.drag = dragState{kind: dragZoom, i: i, x: x, moved: true}
+			return true
+		}
+		a.cfg.save()
+		return true
+	}
 	kind, i, j := a.gripAt(x, y)
 	if kind != 0 {
 		twice := a.gripKind == kind && a.gripI == i && a.gripJ == j && time.Since(a.gripTime) < 800*time.Millisecond
@@ -313,6 +332,8 @@ func (a *app) dragMove(x int) {
 	}
 	d.moved = true
 	switch d.kind {
+	case dragZoom:
+		a.zoomTo(d.i, x)
 	case dragSplit:
 		l := clamp(d.at+x-d.x, paneMin, a.w-paneMin)
 		a.cfg.Split = max((l*splitAll+a.w/2)/a.w, 1)

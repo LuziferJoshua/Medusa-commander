@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
@@ -39,6 +40,14 @@ const (
 )
 
 var (
+	pdfWait atomic.Int32           // so viele warten gerade auf eine Seite
+	pdfKick atomic.Pointer[func()] // bricht ab, was nur auf Vorrat gemalt wird
+)
+
+const pdfPolite = 500 * time.Millisecond // so lange darf der Vorrat dann noch brauchen
+
+var (
+	errDocLater  = errors.New("Später")
 	errDocLocked = errors.New("Mit Kennwort geschützt")
 	errDocSlow   = errors.New("Zu aufwendig für die Voransicht")
 	errDocBad    = errors.New("Keine Voransicht möglich")
@@ -54,9 +63,22 @@ func pdfStop() { // gesperrt
 }
 
 // pdfRender malt die erste Seite, längere Kante px. pages: Zahl der Seiten.
-func pdfRender(r io.ReadSeeker, size int64, px int) (img *image.RGBA, pages int, err error) {
+func pdfRender(r io.ReadSeeker, size int64, px int, bg bool) (img *image.RGBA, pages int, err error) {
 	e := &pdfEngine
-	e.Lock()
+	if !bg {
+		pdfWait.Add(1)
+		kick := time.AfterFunc(pdfPolite, func() {
+			if f := pdfKick.Load(); f != nil {
+				(*f)()
+			}
+		})
+		e.Lock()
+		kick.Stop()
+		pdfWait.Add(-1)
+	} else if e.Lock(); pdfWait.Load() > 0 {
+		e.Unlock()
+		return nil, 0, errDocLater
+	}
 	defer e.Unlock()
 	if e.idle != nil {
 		e.idle.Stop()
@@ -77,12 +99,22 @@ func pdfRender(r io.ReadSeeker, size int64, px int) (img *image.RGBA, pages int,
 		pdfStop()
 	})
 	late := time.AfterFunc(pdfMax, e.until)
+	var kicked atomic.Bool
+	if bg {
+		until := e.until
+		f := func() { kicked.Store(true); until() }
+		pdfKick.Store(&f)
+	}
 	defer func() {
 		if x := recover(); x != nil {
 			img, err = nil, errDocBad
 		}
+		pdfKick.Store(nil)
 		if !late.Stop() {
 			img, err = nil, errDocSlow
+		}
+		if kicked.Load() {
+			img, err = nil, errDocLater
 		}
 		if err != nil && err != errDocLocked { // danach frisch anfangen
 			pdfStop()

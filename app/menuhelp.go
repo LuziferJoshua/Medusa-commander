@@ -17,9 +17,9 @@ var menuHelps = map[string]string{
 	"Medusa":  "Laufwerke messen und alles einstellen: Kopieren, Handy, Defender, Töne und Hintergrund.",
 
 	// Links und Rechts
-	"Kurz":                          "Zeigt nur die Namen, dafür in mehreren Spalten nebeneinander. So passen mehr Dateien auf den Bildschirm.",
-	"Große Symbole":                 "Zeigt Bilder und Dokumente als Vorschaubilder. Scrollrad: größer oder kleiner, Strg+Scrollrad: blättern.",
-	"Voll":                          "Zeigt zu jeder Datei auch Typ, Größe, Datum und Uhrzeit.",
+	"Kurz (nur Namen)":              "Zeigt nur die Namen, dafür in mehreren Spalten nebeneinander. So passen mehr Dateien auf den Bildschirm.",
+	"Große Symbole":                 "Zeigt Bilder und Dokumente als Vorschaubilder. Größe: Regler unter den Symbolen oder Strg+Scrollrad.",
+	"Voll (Name, Typ, Größe ...)":   "Zeigt zu jeder Datei auch Typ, Größe, Datum und Uhrzeit.",
 	"Verzeichnisbaum":               "Zeigt die Ordner als Baum zum Auf- und Zuklappen. Noch einmal wählen schaltet zurück.",
 	"Info":                          "Zeigt in dieser Spalte Angaben zum Laufwerk statt der Dateien. Noch einmal wählen schaltet zurück.",
 	"Name":                          "Sortiert die Liste nach dem Namen.",

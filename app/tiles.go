@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/image/draw"
 
@@ -56,17 +57,24 @@ const tileNormal = 4
 
 func (a *app) tileStep() int { return clamp(tileNormal+a.cfg.TileZoom, 0, len(tileSizes)-1) }
 
-// wheelIdle: Mausrad, während keine Voransicht offen ist.
-func (a *app) wheelIdle(i, x, y, dir int, scroll bool) {
+// wheelIdle: Mausrad, während keine Voransicht offen ist. Es blättert, mit Strg oder auf dem
+// Regler ändert es die Größe der Symbole.
+func (a *app) wheelIdle(i, x, y, dir int, zoom bool) {
 	p := a.p[i]
 	a.still = true
-	if !p.thumbs || scroll {
-		p.cur = clamp(p.cur+dir*p.wheel(), 0, max(len(p.entries)-1, 0))
+	if p.thumbs && a.onZoomBar(i, x, y) {
+		a.setTileStep(a.tileStep() - dir)
 		return
 	}
-	k := a.indexAt(i, x, y)
-	old := a.tileStep()
-	a.cfg.TileZoom = clamp(old-dir, 0, len(tileSizes)-1) - tileNormal
+	if !p.thumbs || !zoom {
+		p.cur = clamp(p.cur+dir*p.wheel(), 0, max(len(p.entries)-1, 0))
+		if p.thumbs {
+			p.top = max(p.top+dir*p.wheel(), 0) // die Reihen wandern sofort mit
+		}
+		return
+	}
+	k, old := a.indexAt(i, x, y), a.tileStep()
+	a.setTileStep(old - dir)
 	if a.tileStep() == old || k < 0 {
 		return
 	}
@@ -75,6 +83,27 @@ func (a *app) wheelIdle(i, x, y, dir int, scroll bool) {
 	cols, _, _, th := a.tileGrid(w)
 	p.top = max(k/cols-(y-bodyY)/th, 0) * cols
 }
+
+func (a *app) setTileStep(n int) { a.cfg.TileZoom = clamp(n, 0, len(tileSizes)-1) - tileNormal }
+
+// zoomBarW: Breite des Reglers „ − ──●── + “ unter den Symbolen.
+var zoomBarW = len(tileSizes) + 6
+
+func (a *app) drawZoomBar(i, x, y int) {
+	a.zoomX[i] = x
+	track := []rune(strings.Repeat("─", len(tileSizes)))
+	track[a.tileStep()] = '█'
+	a.solid(x, y, " − "+string(track)+" + ", colBlack, colTitle)
+	a.tip(x, y, zoomBarW, "Größe der Symbole: Regler ziehen oder auf − und + klicken. Auch das Scrollrad geht, wenn die Maus hier steht, sonst Strg+Scrollrad.")
+}
+
+func (a *app) onZoomBar(i, x, y int) bool {
+	z := a.zoomX[i]
+	return z > 0 && y == a.h-5 && x >= z && x < z+zoomBarW
+}
+
+// zoomTo: Regler an der Stelle x angefasst oder dorthin gezogen.
+func (a *app) zoomTo(i, x int) { a.setTileStep(x - a.zoomX[i] - 3) }
 
 type Tile struct {
 	Path       string // Bild, das hineingehört, "" = nur das Symbol
@@ -202,7 +231,7 @@ func (a *app) drawThumbs(i int) {
 	cols, rows, tw, th := a.tileGrid(w)
 	size := tileSizes[a.tileStep()]
 	p.gcols, p.grows = cols, rows
-	p.top = clamp(p.top/cols, p.cur/cols-rows+1, p.cur/cols) * cols
+	p.top = clamp(min(p.top/cols, max((len(p.entries)+cols-1)/cols-rows, 0)), p.cur/cols-rows+1, p.cur/cols) * cols
 	for idx := range cols * rows {
 		k := p.top + idx
 		if k >= len(p.entries) {
@@ -239,7 +268,7 @@ func (a *app) drawThumbs(i int) {
 		a.tiles = append(a.tiles, t)
 	}
 	if i == a.act || !a.p[a.act].thumbs {
-		a.tileStock(p)
+		a.tileStock(p, false)
 	}
 	if p.top > 0 {
 		a.ghost(x0+w-1, bodyY, "▲", colMark)
@@ -247,6 +276,7 @@ func (a *app) drawThumbs(i int) {
 	if p.top+cols*rows < len(p.entries) {
 		a.ghost(x0+w-1, bodyY+a.rows()-1, "▼", colMark)
 	}
+	a.drawFoot(i)
 }
 
 // TileLabel kürzt einen Namen auf n Zeichen je Zeile. Die Endung bleibt stehen: Eine
@@ -319,7 +349,8 @@ var tileCache = struct {
 	dir      string
 	paused   bool
 	kept     int64 // so viel davon liegt schon auf der Platte
-	stocking bool
+	stocking bool  // tileStocking läuft
+	list     bool  // keine Symbole zu sehen: nur Dokumente für die Voransicht
 }{m: map[string]*tileImg{}}
 
 // TilePicture: das verkleinerte Bild für eine Kachel mit px Bildpunkten. done=false: wird
@@ -351,16 +382,19 @@ func tileStart() { // gesperrt aufrufen
 	}
 }
 
-// tileStock merkt vor, was im Ordner noch fehlt. Während einer Kopie ruht das.
-func (a *app) tileStock(p *panel) {
+const docAhead = 300 // so viele Dokumente je Ordner
+
+// tileStock merkt vor, was im Ordner noch fehlt. Während einer Kopie ruht das. list: Es ist
+// nur eine Liste zu sehen, dann zählen allein die Dokumente.
+func (a *app) tileStock(p *panel, list bool) {
 	c := &tileCache
 	c.Lock()
 	defer c.Unlock()
 	c.paused = a.jobsActive() > 0 || a.copying()
-	if c.edge == 0 { // noch nichts gemalt
+	if c.edge == 0 && !list { // noch nichts gemalt
 		return
 	}
-	if key := fmt.Sprint(p.path, "|", len(p.entries), "|", c.edge); key != c.aheadKey && !isDevicePath(p.path) {
+	if key := fmt.Sprint(p.path, "|", len(p.entries), "|", c.edge, list); key != c.aheadKey && !isDevicePath(p.path) {
 		if dir := p.path + "|" + fmt.Sprint(len(p.entries)); dir != c.dir && len(p.entries) > 0 && !isLocalAgg(p.path) && !inImage(p.path) && !p.tree {
 			c.dir = dir
 			names := map[string]bool{}
@@ -369,23 +403,27 @@ func (a *app) tileStock(p *panel) {
 			}
 			go thumbs.prune(p.path, names)
 		}
-		c.aheadKey, c.ahead, c.kept = key, nil, 0
+		c.aheadKey, c.ahead, c.kept, c.list = key, nil, 0, list
 		for i := range p.entries { // erst was nach unten folgt, dann von vorn
 			e := &p.entries[(p.top+i)%len(p.entries)]
-			if !e.dir && !e.up && (isImage(e.name) || isDoc(e.name)) {
+			if list && len(c.ahead) >= docAhead {
+				break
+			}
+			if !e.dir && !e.up && (isImage(e.name) && !list || isDoc(e.name)) {
 				c.ahead = append(c.ahead, tileWant{p.full(*e), tileStamp(e)})
 			}
 		}
 	}
-	if len(c.ahead) > 0 && !c.paused && !c.stocking {
-		tileStart()
+	if len(c.ahead) > 0 && !c.paused && !c.stocking && (!list || Focused.Load()) {
+		c.stocking = true
+		go tileStocking()
 	}
 }
 
 // nextAhead: das nächste auf Vorrat, "" = nichts zu tun. Gesperrt aufrufen.
 func nextAhead() string {
 	c := &tileCache
-	for !c.paused && !c.stocking && len(c.ahead) > 0 && c.bytes < tileKeep*3/4 {
+	for !c.paused && !c.list && len(c.ahead) > 0 && c.bytes < tileKeep*3/4 {
 		path, stamp := c.ahead[0].path, c.ahead[0].stamp
 		c.ahead = c.ahead[1:]
 		if t := c.m[path]; t == nil || t.done && (t.img != nil && t.edge != c.edge || t.stamp != stamp) {
@@ -404,18 +442,20 @@ func nextAhead() string {
 // Platte, höchstens die Hälfte des Platzes dort. Gesperrt aufrufen.
 func nextDisk() string {
 	c := &tileCache
-	if c.paused || c.stocking || len(c.ahead) == 0 || !Focused.Load() || c.bytes < tileKeep*3/4 {
+	if c.paused || len(c.ahead) == 0 || !Focused.Load() || !c.list && c.bytes < tileKeep*3/4 {
 		return ""
 	}
 	path := c.ahead[0].path
 	c.ahead = c.ahead[1:]
 	kept := c.kept
-	c.stocking = true
+	key := c.aheadKey
 	c.Unlock()
 	ok := thumbs.roomFor(path, kept)
 	c.Lock()
-	if c.stocking = false; !ok {
-		c.ahead = nil
+	if !ok {
+		if c.aheadKey == key {
+			c.ahead = nil
+		}
 		return ""
 	}
 	return path
@@ -457,97 +497,149 @@ func tilesSeen() map[string]bool {
 	return m
 }
 
+// tileWork lädt, was gerade zu sehen ist.
 func tileWork() {
 	c := &tileCache
 	c.Lock()
 	defer c.Unlock()
-	for {
-		path, stock, disk := "", false, false
-		if n := len(c.todo); n > 0 {
-			path = c.todo[n-1] // zuletzt gewünscht = gerade zu sehen
-			c.todo = c.todo[:n-1]
-		} else if path = nextAhead(); path == "" {
-			if path = nextDisk(); path == "" {
-				break
-			}
-			stock, disk = true, true
-		} else {
-			stock = true
-		}
+	for len(c.todo) > 0 {
+		path := c.todo[len(c.todo)-1] // zuletzt gewünscht = gerade zu sehen
+		c.todo = c.todo[:len(c.todo)-1]
 		t := c.m[path]
-		if !disk && (t == nil || t.done) {
+		if t == nil || t.done {
 			continue
 		}
-		if !stock && !tilesSeen()[path] { // schon weitergeblättert: beim nächsten Mal
+		if !tilesSeen()[path] { // schon weitergeblättert: beim nächsten Mal
 			if t.img != nil {
 				c.bytes -= len(t.img.Pix)
 			}
 			delete(c.m, path)
 			continue
 		}
-		edge := c.edge
-		if !disk {
-			edge = t.edge
-		}
-		c.stocking = c.stocking || stock
+		edge := t.edge
 		c.Unlock()
-		var img *image.RGBA
-		var kept int64
-		if disk { // passt nicht mehr in den Arbeitsspeicher: nur auf die Platte
-			if mod, size, err := statAny(path); err == nil && !thumbs.has(path, edge, mod, size) {
-				_, kept = tileMake(path, edge)
-			}
-		} else {
-			img, kept = tileMake(path, edge)
-		}
+		img, _, _ := tileMake(path, edge, false)
 		c.Lock()
-		if stock {
-			c.stocking = false
-			c.kept += kept
-		}
-		if disk {
-			continue
-		}
-		if c.m[path] == t {
-			if t.img != nil {
-				c.bytes -= len(t.img.Pix)
-			}
-			if img != nil {
-				c.bytes += len(img.Pix)
-			}
-			t.img, t.done = img, true
-			tileTrim()
-		}
-		tileVer.Add(1)
-		wake()
+		tileDone(path, t, img)
 	}
 	c.busy--
 }
 
+// tileDone übernimmt ein fertiges Bild. Gesperrt aufrufen.
+func tileDone(path string, t *tileImg, img *image.RGBA) {
+	c := &tileCache
+	if c.m[path] == t {
+		if t.img != nil {
+			c.bytes -= len(t.img.Pix)
+		}
+		if img != nil {
+			c.bytes += len(img.Pix)
+		}
+		t.img, t.done = img, true
+		tileTrim()
+	}
+	tileVer.Add(1)
+	wake()
+}
+
+// tileStocking lädt den Rest des Ordners auf Vorrat, mit niedriger Priorität für
+// Prozessor und Platte.
+func tileStocking() {
+	backgroundIO()
+	c := &tileCache
+	c.Lock()
+	defer c.Unlock()
+	defer func() { c.stocking = false }()
+	for {
+		path, disk := nextAhead(), false
+		if path == "" {
+			if path = nextDisk(); path == "" {
+				return
+			}
+			disk = true
+		}
+		t, edge := c.m[path], c.edge
+		if !disk {
+			edge = t.edge
+		} else if c.list {
+			edge = docPx
+		}
+		c.Unlock()
+		var img *image.RGBA
+		var kept int64
+		later := false
+		if disk { // im Arbeitsspeicher ist kein Platz oder kein Bedarf: nur auf die Platte
+			want := edge
+			if isDoc(path) {
+				want = docPx
+			}
+			if mod, size, err := statAny(path); err == nil && thumbWorth(path, size) && !thumbs.has(path, want, mod, size) {
+				_, kept, later = tileMake(path, edge, true)
+			}
+		} else {
+			img, kept, later = tileMake(path, edge, true)
+		}
+		if later { // jemand wartet auf eine andere Seite
+			time.Sleep(300 * time.Millisecond)
+		}
+		c.Lock()
+		c.kept += kept
+		if later {
+			if c.ahead = append(c.ahead, tileWant{path, 0}); !disk && c.m[path] == t {
+				c.ahead[len(c.ahead)-1].stamp = t.stamp
+				if delete(c.m, path); t.img != nil {
+					c.bytes -= len(t.img.Pix)
+				}
+				if tilesSeen()[path] {
+					tileVer.Add(1)
+					wake()
+				}
+			}
+		} else if !disk {
+			tileDone(path, t, img)
+		}
+	}
+}
+
 // tileMake holt das Bild aus dem Vorschau-Speicher oder malt es und legt es dort ab.
 // kept: so viele Bytes kamen auf der Platte dazu.
-func tileMake(path string, edge int) (img *image.RGBA, kept int64) {
+// later: Jemand wartet auf etwas anderes, noch einmal versuchen.
+func tileMake(path string, edge int, bg bool) (img *image.RGBA, kept int64, later bool) {
 	mod, size, err := statAny(path)
 	if err != nil {
-		return nil, 0
+		return nil, 0, false
 	}
-	for _, e := range []int{160, 480, 960} { // ein größeres tut es auch
-		if e < edge {
+	for _, e := range []int{160, 480, 960, docPx} { // ein größeres tut es auch
+		if e < edge || e == docPx && !isDoc(path) {
 			continue
 		}
 		img, in, ok := thumbs.get(path, e, mod, size)
 		if ok && in.slow {
-			return nil, 0
+			return nil, 0, false
 		}
 		if ok {
-			return shrink(img, edge, true), 0
+			return shrink(img, edge), 0, false
 		}
 	}
+	if bg && isDoc(path) { // gleich groß genug für die Voransicht, die Kachel fällt dabei mit ab
+		img, pages, err := docRender(path, docPx, true)
+		if err == errDocLater {
+			return nil, 0, true
+		}
+		if err == errDocSlow { // vielleicht nur wegen der niedrigen Priorität: nicht merken
+			return nil, 0, false
+		}
+		kept = thumbs.put(path, docPx, mod, size, img, thumbInfo{pages: pages})
+		if img != nil {
+			img = shrink(img, edge)
+		}
+		return img, kept, false
+	}
 	img, slow := tileDecode(path, edge)
-	return img, thumbs.put(path, edge, mod, size, img, thumbInfo{slow: slow})
+	return img, thumbs.put(path, edge, mod, size, img, thumbInfo{slow: slow}), false
 }
 
-func shrink(src *image.RGBA, edge int, fine bool) *image.RGBA {
+func shrink(src *image.RGBA, edge int) *image.RGBA {
 	w, h := src.Rect.Dx(), src.Rect.Dy()
 	m := max(w, h)
 	if m <= edge {
@@ -566,7 +658,7 @@ func tileDecode(path string, edge int) (out *image.RGBA, slow bool) {
 	}()
 	var src image.Image
 	if isDoc(path) {
-		img, _, err := docRender(path, max(edge, 480))
+		img, _, err := docRender(path, max(edge, 480), false)
 		if err != nil {
 			return nil, err == errDocSlow
 		}

@@ -276,15 +276,15 @@ func TestThumbTile(t *testing.T) {
 	red := func(i *image.RGBA) bool { c := i.RGBAAt(20, 20); return c.R > 200 && c.B < 60 }
 	at := time.Unix(1.7e9, 0)
 	write(color.RGBA{255, 0, 0, 255}, at)
-	img, kept := tileMake(p, 480)
+	img, kept, _ := tileMake(p, 480, false)
 	if kept == 0 || !red(img) || img.Rect.Dx() != 480 {
 		t.Fatal(kept, img.Rect)
 	}
-	if img, kept = tileMake(p, 160); kept != 0 || !red(img) || img.Rect.Dx() != 160 { // aus dem größeren
+	if img, kept, _ = tileMake(p, 160, false); kept != 0 || !red(img) || img.Rect.Dx() != 160 { // aus dem größeren
 		t.Error(kept, img.Rect)
 	}
 	write(color.RGBA{0, 0, 255, 255}, at.Add(time.Hour))
-	if img, _ = tileMake(p, 160); red(img) {
+	if img, _, _ = tileMake(p, 160, false); red(img) {
 		t.Error("altes Bild nach dem Überschreiben")
 	}
 }

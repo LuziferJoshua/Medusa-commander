@@ -135,6 +135,26 @@ var (
 	previewX, previewY, previewW, previewH int
 )
 
+// previewCrop: der gezeigte Ausschnitt einer Dokumentseite, in Bruchteilen (previewMu).
+var previewCrop = [4]float64{0, 0, 1, 1}
+
+func setCrop(c [4]float64) {
+	previewMu.Lock()
+	news := previewCrop != c
+	previewCrop = c
+	previewMu.Unlock()
+	if news {
+		tileVer.Add(1) // auch im Standbild neu zeichnen
+	}
+}
+
+// PreviewCrop: linke obere und rechte untere Ecke des Ausschnitts, 0 bis 1.
+func PreviewCrop() [4]float64 {
+	previewMu.Lock()
+	defer previewMu.Unlock()
+	return previewCrop
+}
+
 func setPreview(path string, x, y, w, h int) {
 	previewMu.Lock()
 	previewOn, previewPath, previewX, previewY, previewW, previewH = true, path, x, y, w, h
@@ -214,10 +234,9 @@ func (a *app) drawPreview(side int, path string) {
 			a.previewNote(side, msg)
 			return
 		}
-		cols = clamp(int(float64(min(a.w/2-2, 90))*z), 10, a.w-4) // größer als Bilder: Text soll lesbar sein
-		rows = clamp(int(float64(min(a.h-4, 48))*z), 6, a.h-3)
-		tc, tr = fitCells(d.img.Rect.Dx(), d.img.Rect.Dy(), cols-2, rows-3)
-		cap = filepath.Base(path) + pageNo(d.pages) + "  (Scrollrad: Größe)"
+		var zoom int
+		tc, tr, zoom = a.docView(path, d.img.Rect.Dx(), d.img.Rect.Dy())
+		cap = fmt.Sprintf("%s%s  %d %%  (Scrollrad: Größe)", filepath.Base(path), pageNo(d.pages), zoom)
 	} else {
 		t := loadThumb(path, cols-2, rows-3) // nur für Seitenverhältnis & Maße
 		if t.err || t.cols == 0 {
@@ -353,7 +372,7 @@ func (a *app) drawImageHover() {
 	if wait && !a.still && !a.hidden && a.shown != "" && e != nil && a.shownOf == p.full(*e) { // Maus bewegt sich nur auf derselben Datei
 		wait = false
 	}
-	if a.hidden || wait || e == nil || e.dir || e.up || !a.previewOK(p.full(*e)) || a.inPrevBox(a.mouseX, a.mouseY) && isVideoPath(a.shown) && !a.kbMode {
+	if a.hidden || wait || e == nil || e.dir || e.up || !a.previewOK(p.full(*e)) || a.inPrevBox(a.mouseX, a.mouseY) && stays(a.shown) && !a.kbMode {
 		if !a.hidden && a.keepPreview() {
 			a.drawPreview(a.shownSide, a.shown)
 			a.tipShown = true

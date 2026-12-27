@@ -56,7 +56,8 @@ const (
 )
 
 // docRender malt die erste Seite eines Dokuments, längere Kante px Bildpunkte.
-func docRender(path string, px int) (img *image.RGBA, pages int, err error) {
+// bg: nur auf Vorrat, wer wartet, hat Vorrang (errDocLater).
+func docRender(path string, px int, bg bool) (img *image.RGBA, pages int, err error) {
 	defer func() {
 		if recover() != nil { // defekte Dateien dürfen nicht abstürzen
 			img, err = nil, errDocBad
@@ -72,7 +73,7 @@ func docRender(path string, px int) (img *image.RGBA, pages int, err error) {
 		if s, ok := f.(io.ReadSeeker); ok {
 			if n, err := s.Seek(0, io.SeekEnd); err == nil {
 				if _, err = s.Seek(0, io.SeekStart); err == nil {
-					return pdfRender(s, n, px)
+					return pdfRender(s, n, px, bg)
 				}
 			}
 		}
@@ -80,7 +81,7 @@ func docRender(path string, px int) (img *image.RGBA, pages int, err error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		return pdfRender(bytes.NewReader(b), int64(len(b)), px)
+		return pdfRender(bytes.NewReader(b), int64(len(b)), px, bg)
 	}
 	read := docReaders[x]
 	if read == nil {

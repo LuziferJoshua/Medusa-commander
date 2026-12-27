@@ -777,7 +777,8 @@ func (a *app) drawPanel(i int) {
 	rows, cols := a.rows(), p.cols(w)
 	det := a.columns(i) // nil = nur Namen
 	page := rows * cols
-	p.top = clamp(p.top, p.cur-page+1, p.cur)
+	// Passen jetzt mehr Einträge ins Fenster, rückt die Liste nach, statt Spalten leer zu lassen.
+	p.top = clamp(min(p.top, max(len(p.entries)-page, 0)), p.cur-page+1, p.cur)
 	cw := (w - 1) / cols
 	for c := range cols {
 		x := x0 + 1 + c*cw
@@ -843,15 +844,6 @@ func (a *app) drawPanel(i int) {
 			}
 		}
 	}
-	// Laufwerks-Info in der sonst leeren Trennlinie unten: Größe, freier Platz, Tempo.
-	if foot := a.driveFoot(p); foot != "" {
-		a.ghost(x0+2, h-3, " "+runewidth.Truncate(foot, w-6, "~")+" ", colText)
-		if !isDevicePath(p.path) {
-			if foot := diskFoot(p.disk); foot != "" {
-				a.ghost(x0+2, h-1, " "+runewidth.Truncate(foot, w-6, "~")+" ", colText)
-			}
-		}
-	}
 	// Scroll-Markierung am rechten Rand: Pfeile zeigen, dass oben bzw. unten
 	// noch mehr Einträge sind (sonst sieht man längere Listen leicht nicht).
 	if p.top > 0 {
@@ -859,6 +851,36 @@ func (a *app) drawPanel(i int) {
 	}
 	if p.top+page < len(p.entries) {
 		a.ghost(x0+w-1, bodyY+rows-1, "▼", colMark)
+	}
+	a.drawFoot(i)
+}
+
+const fullText = " Alle Spalten zeigen "
+
+// drawFoot: was unter Liste und Symbolen steht.
+func (a *app) drawFoot(i int) {
+	p := a.p[i]
+	x0, w := a.panelX(i)
+	h, room := a.h-2, w-6
+	a.zoomX[i] = 0
+	if p.thumbs && w >= 40 {
+		room -= zoomBarW + 1
+		a.drawZoomBar(i, x0+w-2-zoomBarW, h-3)
+	} else if p.brief && !p.tree && p.path != computerPath && w >= 40 { // der Weg zurück
+		n := runewidth.StringWidth(fullText)
+		room -= n + 1
+		a.zoomX[i] = x0 + w - 2 - n
+		a.solid(a.zoomX[i], h-3, fullText, colBlack, colMark)
+		a.tip(a.zoomX[i], h-3, n, "Hier stehen gerade nur die Namen. Ein Klick zeigt wieder Typ, Größe, Datum und Uhrzeit.")
+	}
+	// Laufwerks-Info in der sonst leeren Trennlinie unten: Größe, freier Platz, Tempo.
+	if foot := a.driveFoot(p); foot != "" {
+		a.ghost(x0+2, h-3, " "+runewidth.Truncate(foot, room, "~")+" ", colText)
+		if !isDevicePath(p.path) {
+			if foot := diskFoot(p.disk); foot != "" {
+				a.ghost(x0+2, h-1, " "+runewidth.Truncate(foot, w-6, "~")+" ", colText)
+			}
+		}
 	}
 	// Statuszeile
 	var n int

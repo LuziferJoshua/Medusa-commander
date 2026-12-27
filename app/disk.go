@@ -280,6 +280,7 @@ type config struct {
 	Welcomed     bool               // Erststart-Begrüßung schon gezeigt
 	PreviewZoom  float64            // Größe der Bildvorschau (1 = normal)
 	NoThumbDisk  bool               // keine Vorschaubilder auf der Platte ablegen
+	DocZoom      float64            // Größe der Voransicht für Dokumente, 1 = normal
 	TileZoom     int                // Größe der großen Symbole, 0 = normal, siehe tileSizes
 	Left         string
 	Work         []string // zuletzt bearbeitete Arbeitsverzeichnisse (max. 10)
@@ -353,7 +354,7 @@ type config struct {
 
 func defaultConfig() config {
 	return config{Options: options{Workers: 1, Auto: true, AutoMax: 4, BlockMB: 16, Guard: true, GuardMB: 15, RestSec: 30, StallGuard: true},
-		Profiles: map[string]profile{}, PreviewZoom: 1}
+		Profiles: map[string]profile{}, PreviewZoom: 1, DocZoom: 1}
 }
 
 func appDir() string {
@@ -389,6 +390,9 @@ func readConfig(b []byte) (c config, broken bool) {
 	}
 	if c.PreviewZoom <= 0 {
 		c.PreviewZoom = 1
+	}
+	if c.DocZoom <= 0 || c.DocZoom > 1 {
+		c.DocZoom = 1
 	}
 	if c.AccessRev < accessRev { // früher galt manche Festplatte wegen ihres Caches als SSD: neu messen
 		for k, ms := range c.Access {

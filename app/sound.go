@@ -150,10 +150,13 @@ func (a *app) toBox() int {
 
 const leaveMax = 1400 * time.Millisecond
 
-// keepPreview: Damit man den Knopf erreicht, bleibt ein Video stehen, solange die
-// Maus auf seiner Voransicht liegt oder gerade darauf zufährt.
+// stays: Videos haben einen Knopf in der Voransicht, und in Dokumente kann man hineinzoomen.
+func stays(path string) bool { return isVideoPath(path) || isDoc(path) }
+
+// keepPreview: Damit man sie erreicht, bleibt eine solche Voransicht stehen, solange die
+// Maus darauf liegt oder gerade darauf zufährt.
 func (a *app) keepPreview() bool {
-	if a.shown == "" || !isVideoPath(a.shown) || a.kbMode {
+	if a.shown == "" || !stays(a.shown) || a.kbMode {
 		return false
 	}
 	if a.inPrevBox(a.mouseX, a.mouseY) {

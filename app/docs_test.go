@@ -76,7 +76,7 @@ func TestDocs(t *testing.T) {
 				}
 			}
 		}
-		img, pages, err := docRender(f, 600)
+		img, pages, err := docRender(f, 600, false)
 		if err != nil || max(img.Rect.Dx(), img.Rect.Dy()) != 600 || name == "brief.pdf" && pages != 1 {
 			t.Error(name, pages, err)
 			continue
@@ -118,7 +118,7 @@ func TestDocsBroken(t *testing.T) {
 			p := filepath.Join(d, "x"+filepath.Ext(f))
 			os.WriteFile(p, c, 0o644)
 			s := time.Now()
-			docRender(p, 200)
+			docRender(p, 200, false)
 			if x := time.Since(s); x > pdfMax+5*time.Second {
 				t.Error(f, i, x)
 			}
@@ -141,7 +141,7 @@ func TestDocsBroken(t *testing.T) {
 				}
 				w.Close()
 				os.WriteFile(p, o.Bytes(), 0o644)
-				docRender(p, 200)
+				docRender(p, 200, false)
 			}
 		}
 	}
@@ -149,7 +149,7 @@ func TestDocsBroken(t *testing.T) {
 	for _, x := range []string{".pdf", ".docx", ".doc", ".xls", ".rtf", ".txt", ".csv", ".eml", ".epub"} {
 		p := filepath.Join(d, "leer"+x)
 		os.WriteFile(p, nil, 0o644)
-		if img, _, err := docRender(p, 200); err == nil || img != nil {
+		if img, _, err := docRender(p, 200, false); err == nil || img != nil {
 			t.Error("leer", x)
 		}
 	}
@@ -184,7 +184,7 @@ func TestTileLabel(t *testing.T) {
 	}
 }
 
-// Scrollrad: ohne Voransicht zoomt es die Symbole, was unter der Maus lag, bleibt da.
+// Strg+Scrollrad und Regler zoomen die Symbole, was unter der Maus lag, bleibt da.
 func TestTileZoom(t *testing.T) {
 	a := &app{s: tcl.New(200, 60), w: 200, h: 60}
 	p := &panel{path: "/x", thumbs: true}
@@ -198,7 +198,7 @@ func TestTileZoom(t *testing.T) {
 			_, w := a.panelX(0)
 			k := a.indexAt(0, 30, 20)
 			old := a.tileStep()
-			a.wheelIdle(0, 30, 20, dir, false)
+			a.wheelIdle(0, 30, 20, dir, true)
 			a.drawThumbs(0)
 			cols, rows, tw, th := a.tileGrid(w)
 			seen[a.tileStep()] = cols * rows
@@ -214,7 +214,24 @@ func TestTileZoom(t *testing.T) {
 		t.Error(seen)
 	}
 	top := p.cur
-	a.wheelIdle(0, 30, 20, 1, true) // Strg: blättern
+	a.setTileStep(2)
+	a.drawThumbs(0)
+	z := a.zoomX[0]
+	a.dragStart(z+3+6, a.h-5)
+	if a.tileStep() != 6 || a.drag.kind != dragZoom {
+		t.Error("Regler", a.tileStep(), a.drag)
+	}
+	a.dragMove(z + 100)
+	if a.dragEnd(); a.tileStep() != 8 {
+		t.Error("ganz rechts", a.tileStep())
+	}
+	a.wheelIdle(0, z+4, a.h-5, 1, false)
+	if a.tileStep() != 7 {
+		t.Error("Rad auf dem Regler", a.tileStep())
+	}
+	a.drawThumbs(0)
+	top = p.cur
+	a.wheelIdle(0, 30, 20, 1, false) // blättern
 	if p.cur != top+p.wheel() {
 		t.Error(top, p.cur)
 	}
@@ -238,7 +255,7 @@ func TestTileCache(t *testing.T) {
 	setTiles([]Tile{{Path: first}})
 	a := &app{}
 	wait := func(edge int) (img *image.RGBA) {
-		for range 400 {
+		for range 3000 {
 			tileCache.Lock()
 			n := 0
 			for _, x := range tileCache.m {
@@ -250,7 +267,7 @@ func TestTileCache(t *testing.T) {
 			if img, ok := TilePicture(first, edge, tileStamp(&p.entries[0])); ok && n == len(l) {
 				return img
 			}
-			a.tileStock(p)
+			a.tileStock(p, false)
 			time.Sleep(20 * time.Millisecond)
 		}
 		t.Fatal("Vorrat unvollständig", edge)
@@ -271,4 +288,110 @@ func TestTileCache(t *testing.T) {
 	if big.Rect.Dy() != 480 || sum != tileCache.bytes {
 		t.Error(big.Rect, sum, tileCache.bytes)
 	}
+}
+
+// Passt nach einem Wechsel der Ansicht mehr hinein, bleiben keine Spalten leer.
+func TestListFills(t *testing.T) {
+	a := &app{s: tcl.New(200, 40), w: 200, h: 40}
+	p := &panel{path: "/x", brief: true}
+	for range 100 {
+		p.entries = append(p.entries, entry{name: "datei.xyz"})
+	}
+	a.p = [2]*panel{p, {path: "/x"}}
+	for _, thumbs := range []bool{false, true} {
+		p.thumbs, p.cur, p.top = thumbs, 99, 90
+		a.drawPanel(0)
+		page := a.rows() * p.cols(100)
+		if thumbs {
+			page = p.gcols * p.grows
+		}
+		if p.top < 0 || p.top > max(100-page+max(p.gcols, 1)-1, 0) {
+			t.Error(thumbs, p.top)
+		}
+	}
+	p.thumbs = false
+	a.drawPanel(0)
+	if !a.dragStart(a.zoomX[0]+3, a.h-5) || p.brief {
+		t.Error("Knopf zurück zu allen Spalten")
+	}
+}
+
+// Dokumente: hineinzoomen zeigt einen Ausschnitt, der der Maus folgt, kleiner bleibt ganz.
+func TestDocZoom(t *testing.T) {
+	a := &app{w: 200, h: 60}
+	a.shown = "/x/brief.pdf"
+	c0, r0, pc := a.docView(a.shown, 1000, 1414)
+	if pc != 100 || PreviewCrop() != [4]float64{0, 0, 1, 1} {
+		t.Error(c0, r0, pc, PreviewCrop())
+	}
+	for range 20 {
+		a.zoomPreview(1)
+	}
+	a.prevBox = [4]int{10, 5, 100, 50}
+	a.mouseX, a.mouseY = 109, 54
+	c1, r1, pc := a.docView(a.shown, 1000, 1414)
+	c := PreviewCrop()
+	if pc != 400 || c1 <= c0 || r1 <= r0 || c[3] != 1 || c[1] < 0.5 {
+		t.Error(c1, r1, pc, c)
+	}
+	if want := float64(c1) / float64(2*r1) / (1000.0 / 1414); (c[2]-c[0])/(c[3]-c[1])/want < 0.9 || (c[2]-c[0])/(c[3]-c[1])/want > 1.1 {
+		t.Error("verzerrt", c, want)
+	}
+	if _, _, pc = a.docView("/x/anderes.pdf", 1000, 1414); pc != 100 {
+		t.Error("nächstes Dokument", pc)
+	}
+}
+
+// Wer wartet, kommt vor dem Vorrat dran.
+func TestPDFFirst(t *testing.T) {
+	pdfWait.Add(1)
+	_, _, err := docRender("testdata/docs/"+pdfSample(t), 200, true)
+	pdfWait.Add(-1)
+	if err != errDocLater {
+		t.Error(err)
+	}
+	if img, _, err := docRender("testdata/docs/"+pdfSample(t), 200, false); err != nil || img == nil {
+		t.Error(err)
+	}
+}
+
+// Mitten im Vorrat: Wer wartet, bekommt seine Seite, danach geht der Vorrat weiter.
+func TestPDFInterrupt(t *testing.T) {
+	f := "testdata/docs/" + pdfSample(t)
+	done := make(chan bool)
+	later, fine := 0, 0
+	go func() {
+		defer close(done)
+		for range 12 {
+			switch img, _, err := docRender(f, 2600, true); {
+			case err == errDocLater:
+				later++
+			case err == nil && img != nil:
+				fine++
+			default:
+				t.Error("Vorrat", err)
+			}
+		}
+	}()
+	for range 6 {
+		time.Sleep(60 * time.Millisecond)
+		at := time.Now()
+		if img, _, err := docRender(f, 300, false); err != nil || img == nil {
+			t.Error("wartet", err)
+		}
+		t.Log("gewartet", time.Since(at).Round(time.Millisecond))
+	}
+	<-done
+	t.Log("später", later, "fertig", fine)
+	if fine == 0 {
+		t.Error("Vorrat kam nie dran")
+	}
+}
+
+func pdfSample(t *testing.T) string {
+	l, _ := filepath.Glob("testdata/docs/*.pdf")
+	if len(l) == 0 {
+		t.Skip("kein PDF")
+	}
+	return filepath.Base(l[0])
 }

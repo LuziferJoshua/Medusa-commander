@@ -103,9 +103,15 @@ SPEZIALFUNKTIONEN
     neu), OpenOffice/LibreOffice, RTF, CSV, HTML, E-Books (EPUB), E-Mails
     (.eml) und Textdateien. Gezeigt wird die erste Seite. Außer bei PDF ist
     die Anordnung vereinfacht.
-  • Große Symbole (Strg+P): Das Scrollrad macht sie größer oder kleiner,
-    Strg+Scrollrad blättert. Ist eine Voransicht offen, ändert das Rad
-    deren Größe.
+  • Große Symbole (Strg+P): Der Regler unter den Symbolen ändert ihre
+    Größe, das Scrollrad blättert (mit Strg ändert es auch die Größe).
+  • Voransicht vergrößern: Scrollrad, solange sie offen ist. Bei Dokumenten
+    geht es bis 400 %. Passt die Seite nicht mehr ins Fenster, folgt der
+    Ausschnitt der Maus. Esc schließt sie.
+  • Beim Betreten eines Ordners lädt Medusa die Voransichten der Dokumente
+    im Hintergrund vor, mit niedriger Priorität.
+  • Ansicht „Kurz (nur Namen)“: Unten bringt „Alle Spalten zeigen“ Typ,
+    Größe, Datum und Zeit zurück.
   • Vorschau-Speicher: Fertige Vorschaubilder bleiben auf der Platte, bis
     1 GB, von Wechselmedien bis 100 MB und nur, solange sie stecken.
     Leeren oder ausschalten: Medusa-Menü (F2), „Vorschau-Speicher“.

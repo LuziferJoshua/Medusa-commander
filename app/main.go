@@ -50,10 +50,14 @@ type app struct {
 	hidden          bool                     // Ctrl+O
 	mouseX          int
 	mouseY          int
-	still           bool      // mit dem Rad geblättert oder gezoomt: keine Voransicht, bis sich die Maus bewegt
-	mouseAt         time.Time // wann der Zeiger zuletzt bewegt wurde
-	kbMode          bool      // zuletzt mit den Pfeiltasten geblättert: Voransicht folgt dem Cursor
-	keyAt           time.Time // wann zuletzt geblättert wurde
+	zoomX           [2]int     // Größenregler unter den Symbolen, 0 = keiner
+	docOf           string     // Dokument in der Voransicht
+	docZ            float64    // so groß, 1 = normal
+	docAt           [2]float64 // welcher Teil der Seite, 0 = oben links, 1 = unten rechts
+	still           bool       // mit dem Rad geblättert oder gezoomt: keine Voransicht, bis sich die Maus bewegt
+	mouseAt         time.Time  // wann der Zeiger zuletzt bewegt wurde
+	kbMode          bool       // zuletzt mit den Pfeiltasten geblättert: Voransicht folgt dem Cursor
+	keyAt           time.Time  // wann zuletzt geblättert wurde
 	kbTimer         *time.Timer
 	regions         []region // Hilfetext-Flaechen der aktuellen Ausgabe
 	keepOut         rect     // offenes Menü: Die Erklärung kommt daneben, nicht darüber
@@ -402,6 +406,11 @@ func (a *app) handleEvent(ev tcl.Event) bool {
 		a.resize(e)
 		return true
 	case *tcl.EventKey:
+		if e.Key() == tcl.KeyEscape && a.pinPath != "" { // fixierte Voransicht schließen
+			a.pinPath, a.still = "", true
+			a.hidePreview()
+			return true
+		}
 		switch e.Key() {
 		case tcl.KeyUp, tcl.KeyDown, tcl.KeyPgUp, tcl.KeyPgDn, tcl.KeyHome, tcl.KeyEnd, tcl.KeyTab, tcl.KeyInsert:
 			// Blättern: Voransicht folgt dem Cursor (nach kurzer Pause, damit beim
@@ -456,8 +465,10 @@ func (a *app) draw() {
 		a.drawPanel(1)
 		a.drawLate()
 	}
-	if a.hidden || !a.p[0].thumbs && !a.p[1].thumbs {
+	if a.hidden {
 		tileRest()
+	} else if !a.p[0].thumbs && !a.p[1].thumbs {
+		a.tileStock(a.p[a.act], true)
 	}
 	pw := a.promptW()
 	a.ghost(0, a.h-2, a.prompt(), colText)
@@ -763,12 +774,12 @@ func (a *app) key(k *tcl.EventKey) {
 	case p.thumbs && key == tcl.KeyRight && empty:
 		move(1)
 	case shift && key == tcl.KeyUp:
-		if e := p.current(); e != nil && !e.up {
+		if e := p.current(); e != nil && !e.up && !e.quick {
 			e.mark = true
 		}
 		move(-1)
 	case shift && key == tcl.KeyDown:
-		if e := p.current(); e != nil && !e.up {
+		if e := p.current(); e != nil && !e.up && !e.quick {
 			e.mark = true
 		}
 		move(1)
@@ -812,7 +823,7 @@ func (a *app) key(k *tcl.EventKey) {
 }
 
 func (a *app) mark(p *panel) {
-	if e := p.current(); e != nil && !e.up {
+	if e := p.current(); e != nil && !e.up && !e.quick {
 		e.mark = !e.mark
 	}
 	p.cur = min(p.cur+1, max(len(p.entries)-1, 0))
@@ -832,7 +843,7 @@ func (a *app) group(p *panel, r rune) {
 	}
 	for i := range p.entries {
 		e := &p.entries[i]
-		if e.up || !match(pat, e.name) {
+		if e.up || e.quick || !match(pat, e.name) {
 			continue
 		}
 		e.mark = r == '+' || r == '*' && !e.mark
@@ -1011,6 +1022,10 @@ func (a *app) execute() {
 
 // zoomPreview ändert die Größe der Bildvorschau und merkt sie dauerhaft.
 func (a *app) zoomPreview(dir int) {
+	if isDoc(a.shown) {
+		a.docZoom(dir)
+		return
+	}
 	z := a.cfg.PreviewZoom
 	if z <= 0 {
 		z = 1
@@ -1063,8 +1078,8 @@ func (a *app) mouse(m *tcl.EventMouse) {
 		k := a.indexAt(i, x, y)
 		return k, k >= 0
 	}
-	// Mausrad: Ist gerade eine Voransicht zu sehen, ändert es deren Größe, sonst zoomt es
-	// die großen Symbole und blättert in den Listen. Hoch = größer: liegt sie danach über der Maus, wird
+	// Mausrad: Ist gerade eine Voransicht zu sehen, ändert es deren Größe, sonst
+	// blättert es; mit Strg zoomt es die großen Symbole. Hoch = größer: liegt sie danach über der Maus, wird
 	// sie fixiert. Runter = kleiner und Fixierung lösen.
 	media := func() bool {
 		q, e := a.entryAt(x, y)
@@ -1073,9 +1088,14 @@ func (a *app) mouse(m *tcl.EventMouse) {
 		}
 		return a.shown != "" && e != nil && !e.dir && !e.up && !isAudio(e.name) && a.shownOf == q.full(*e)
 	}
+	over := a.inPrevBox(x, y) && stays(a.shown) // Maus auf der Voransicht selbst
 	if cur&tcl.WheelUp != 0 {
-		if a.pinPath != "" || media() {
+		if a.pinPath != "" || over || media() {
 			a.zoomPreview(1)
+			if over && a.pinPath == "" {
+				a.pinPath, a.pinSide = a.shown, a.shownSide
+				return
+			}
 			a.pinArm = true
 			return
 		}
@@ -1083,7 +1103,7 @@ func (a *app) mouse(m *tcl.EventMouse) {
 		return
 	}
 	if cur&tcl.WheelDown != 0 {
-		if a.pinPath != "" || media() {
+		if a.pinPath != "" || over || media() {
 			a.zoomPreview(-1)
 			a.pinPath, a.pinArm = "", false
 			return
@@ -1103,7 +1123,7 @@ func (a *app) mouse(m *tcl.EventMouse) {
 		a.toggleSound()
 		return
 	}
-	if a.inPrevBox(x, y) && isVideoPath(a.shown) { // Klick daneben schließt die Voransicht
+	if a.inPrevBox(x, y) && stays(a.shown) { // Klick daneben schließt die Voransicht
 		a.pinPath = ""
 		a.hidePreview()
 		a.mouseAt = time.Now()
@@ -1184,14 +1204,14 @@ func (a *app) mouse(m *tcl.EventMouse) {
 		p.cur = k
 		a.mark(p)
 	case ctrl: // einzeln an/aus
-		if e := &p.entries[k]; !e.up {
+		if e := &p.entries[k]; !e.up && !e.quick {
 			e.mark = !e.mark
 		}
 		p.cur = k
 	case shift: // Bereich markieren
 		lo, hi := min(prevCur, k), max(prevCur, k)
 		for j := lo; j <= hi; j++ {
-			if !p.entries[j].up {
+			if !p.entries[j].up && !p.entries[j].quick {
 				p.entries[j].mark = true
 			}
 		}
@@ -1507,9 +1527,9 @@ func (a *app) menus() (names []string, menus [][]item) {
 		p := a.p[i]
 		sort := func(s string) func() { return func() { p.setSort(s); a.reload() } }
 		return []item{
-			{"Kurz", "", func() { a.plain(p); p.brief = true }},
+			{"Voll (Name, Typ, Größe ...)", "", func() { a.plain(p); p.brief = false }},
 			{"Große Symbole", "Strg+P", func() { a.plain(p); p.thumbs = true }},
-			{"Voll", "", func() { a.plain(p); p.brief = false }},
+			{"Kurz (nur Namen)", "", func() { a.plain(p); p.brief = true }},
 			{"Verzeichnisbaum", "Strg+T", func() { p.toggleTree(a.drives) }},
 			{"Info", "Strg+L", func() { p.info = !p.info }},
 			{},

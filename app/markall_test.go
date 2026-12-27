@@ -31,6 +31,13 @@ func TestMarkAll(t *testing.T) {
 	if n := p.markAll(false); n != 0 || marks(p) != "" {
 		t.Error(n, marks(p))
 	}
+	(&app{}).group(p, '*')
+	if p.cur = 1; strings.Contains(marks(p), "»") {
+		t.Error(marks(p))
+	}
+	if (&app{}).mark(p); p.entries[1].mark {
+		t.Error("Einfg auf einer Verknüpfung")
+	}
 	// Im Baum nur die Nachbarn des Cursors, nie Laufwerke oder Unterordner mit
 	r := t.TempDir()
 	in := func(s string) string { return filepath.Join(r, s) }

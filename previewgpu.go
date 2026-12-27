@@ -33,6 +33,11 @@ func (g *game) drawPreview(screen *ebiten.Image) {
 	if img == nil {
 		return
 	}
+	if app.IsDoc(path) { // hineingezoomt: nur ein Ausschnitt
+		c, b := app.PreviewCrop(), img.Bounds()
+		at := func(f float64, n int) int { return int(math.Round(f * float64(n))) }
+		img = img.SubImage(image.Rect(at(c[0], b.Dx()), at(c[1], b.Dy()), at(c[2], b.Dx()), at(c[3], b.Dy())).Add(b.Min)).(*ebiten.Image)
+	}
 	iw, ih := img.Bounds().Dx(), img.Bounds().Dy()
 	if iw == 0 || ih == 0 {
 		return
