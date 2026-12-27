@@ -2,6 +2,7 @@ package app
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,17 +14,20 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
-// CD-/DVD-Images (ISO, IMG, BIN/CUE, NRG, MDF) wie Ordner öffnen – nur lesen.
+// CD-/DVD-/Blu-ray-Images wie Ordner öffnen – nur lesen, auch auf Linux-Partitionen.
 // Erkannt werden ISO-Images (2048 Byte je Sektor) und rohe Images (2352 bzw.
 // 2448 Byte je Sektor, z. B. CloneCD-.img, .bin, .mdf), auch mit Nero-Vorspann.
-// Dateisystem: ISO 9660, lange Namen über Joliet. VCD/SVCD-Filme liegen in
+// Liegt der Anfang woanders (DiscJuggler, BlindWrite ...), wird er gesucht.
+// Dateisystem: ISO 9660, lange Namen über Joliet, und UDF. VCD/SVCD-Filme liegen in
 // „Mode 2 Form 2“-Sektoren (2324 statt 2048 Nutzbyte) und werden vollständig
 // gelesen.
 
 var discExt = map[string]bool{".iso": true, ".img": true, ".bin": true, ".nrg": true,
-	".mdf": true, ".cue": true, ".ccd": true, ".mds": true}
+	".mdf": true, ".cue": true, ".ccd": true, ".mds": true, ".toast": true, ".udf": true, ".cdi": true,
+	".bwt": true, ".bwi": true, ".b5t": true, ".b5i": true, ".b6t": true, ".b6i": true, ".pdi": true, ".cif": true, ".c2d": true, ".gi": true}
 
 func isDiscName(name string) bool { return discExt[strings.ToLower(filepath.Ext(name))] }
 
@@ -35,14 +39,19 @@ type discRec struct {
 	hidden bool
 	form2  bool
 	mtime  time.Time
+	udf    bool     // aus einem UDF-Dateisystem, dann zählen runs und data
+	runs   []udfRun // wo der Inhalt liegt
+	data   []byte   // kleine Dateien ganz
 }
 
 type discImg struct {
 	mu     sync.Mutex
-	f      *os.File
+	f      rdFile
 	mod    time.Time
-	ss     int64 // Sektorgröße in der Datei: 2048, 2352, 2448 oder 2336
-	base   int64 // Byte-Versatz von Sektor 0 (Nero-Images: Vorspann)
+	udf    *udfVol
+	ss     int64  // Sektorgröße in der Datei: 2048, 2352, 2448 oder 2336
+	base   int64  // Byte-Versatz von Sektor 0 (Nero-Images: Vorspann)
+	moved  uint32 // so viele Sektoren fehlen davor
 	joliet bool
 	root   discRec
 	label  string
@@ -54,43 +63,79 @@ func discResolve(path string) string {
 	base := strings.TrimSuffix(path, filepath.Ext(path))
 	switch ext {
 	case ".ccd":
-		return base + ".img"
+		return firstOf(base+".img", base+".bin")
 	case ".mds":
-		return base + ".mdf"
+		return firstOf(base+".mdf", base+".iso")
+	case ".bwt", ".b5t", ".b6t":
+		return base + ext[:3] + "i"
 	case ".cue":
-		if f, err := os.Open(lp(path)); err == nil {
-			defer f.Close()
-			sc := bufio.NewScanner(f)
-			for sc.Scan() {
-				l := strings.TrimSpace(sc.Text())
-				if strings.HasPrefix(strings.ToUpper(l), "FILE ") {
-					rest := strings.TrimSpace(l[5:])
-					name := rest
-					if strings.HasPrefix(rest, `"`) {
-						if i := strings.Index(rest[1:], `"`); i >= 0 {
-							name = rest[1 : 1+i]
-						}
-					} else if i := strings.LastIndex(rest, " "); i > 0 {
-						name = rest[:i]
-					}
-					return filepath.Join(filepath.Dir(path), name)
-				}
+		for _, n := range cueFiles(path) {
+			if n = filepath.Join(filepath.Dir(path), n); there(n) {
+				return n
 			}
 		}
-		return base + ".bin"
+		return firstOf(base+".bin", base+".img") // umbenannt, das Blatt nennt noch den alten Namen
 	}
 	return path
+}
+
+func there(path string) bool { _, err := rdStat(path); return err == nil }
+
+// firstOf: die erste vorhandene Datei, sonst die erste.
+func firstOf(l ...string) string {
+	for _, p := range l {
+		if there(p) {
+			return p
+		}
+	}
+	return l[0]
+}
+
+// cueFiles: welche Dateien ein CUE-Blatt nennt, ohne Ordner davor.
+func cueFiles(path string) (out []string) {
+	f, err := rdOpen(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(io.LimitReader(f, 256<<10))
+	for sc.Scan() {
+		l := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "\ufeff"))
+		if !utf8.ValidString(l) { // alte Blätter: Windows-Zeichensatz
+			r := make([]rune, len(l))
+			for i := range len(l) {
+				r[i] = rune(l[i])
+			}
+			l = string(r)
+		}
+		if len(l) < 6 || !strings.EqualFold(l[:5], "FILE ") {
+			continue
+		}
+		name := strings.TrimSpace(l[5:])
+		if q, ok := strings.CutPrefix(name, `"`); ok {
+			name, _, _ = strings.Cut(q, `"`)
+		} else if i := strings.LastIndex(name, " "); i > 0 {
+			name = strings.TrimSpace(name[:i])
+		}
+		if name = name[strings.LastIndexAny(name, `\/`)+1:]; name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 var errNotDisc = errors.New("kein CD-/DVD-Image (kein ISO-9660-Dateisystem gefunden)")
 
 func discOpen(path string) (*discImg, error) {
 	data := discResolve(path)
-	f, err := os.Open(lp(data))
+	st, err := rdStat(data)
 	if err != nil {
 		return nil, err
 	}
-	st, _ := f.Stat()
+	f, err := rdOpen(data)
+	if err != nil {
+		return nil, err
+	}
 	d := &discImg{f: f, mod: st.ModTime()}
 	b := make([]byte, 6)
 	found := false
@@ -105,19 +150,19 @@ probe:
 				offs = []int64{8}
 			}
 			for _, off := range offs {
-				if n, _ := f.ReadAt(b, base+16*ss+off); n == 6 && b[0] == 1 && string(b[1:6]) == "CD001" {
+				if n, _ := f.ReadAt(b, base+16*ss+off); n == 6 && (b[0] == 1 && string(b[1:6]) == "CD001" || b[0] == 0 && string(b[1:6]) == "BEA01") {
 					d.ss, d.base, found = ss, base, true
 					break probe
 				}
 			}
 		}
 	}
-	if !found {
+	if !found && !d.seek(st.Size()) {
 		f.Close()
 		return nil, errNotDisc
 	}
 	var pvd, jol *discRec
-	for lba := uint32(16); lba < 16+32; lba++ {
+	for lba := 16 + d.moved; lba < 16+d.moved+32; lba++ {
 		s, _, err := d.sector(lba)
 		if err != nil || string(s[1:6]) != "CD001" {
 			break
@@ -147,12 +192,92 @@ probe:
 		d.root, d.joliet = *jol, true
 	case pvd != nil:
 		d.root = *pvd
-	default:
+	}
+	d.root.dir = true
+	if u, label, err := d.udfOpen(); err == nil { // steht beides darauf, zählt das mit mehr Inhalt
+		ul, err := d.udfList(u)
+		var il []discRec
+		if pvd != nil {
+			il, _ = d.readDir(d.root)
+		}
+		if err == nil && len(ul) >= len(il) {
+			if d.root = u; label != "" {
+				d.label = label
+			}
+		}
+	}
+	if !d.root.udf && pvd == nil && jol == nil {
 		f.Close()
 		return nil, errNotDisc
 	}
-	d.root.dir = true
 	return d, nil
+}
+
+const discSeek = 32 << 20 // so weit vorn muss die Datenspur anfangen
+
+// seek sucht den Anfang des Dateisystems, wenn er nicht an einer der üblichen
+// Stellen liegt: andere Brennprogramme, Tonspuren oder eigene Daten davor.
+func (d *discImg) seek(size int64) bool {
+	mark := []byte("\x01CD001\x01")
+	const step, over = 1 << 20, 4096
+	buf := make([]byte, step+over)
+	for at := int64(0); at < min(size, discSeek); at += step {
+		n, _ := d.f.ReadAt(buf, at)
+		for i := 0; i < min(n, step); {
+			k := bytes.Index(buf[i:n], mark)
+			if k < 0 || i+k >= step {
+				break
+			}
+			i += k
+			for _, ss := range []int64{2048, 2336, 2352, 2448} {
+				if j := int64(i) + ss; j+6 > int64(n) || string(buf[j+1:j+6]) != "CD001" {
+					continue
+				}
+				pos, off := at+int64(i), map[int64]int64{2336: 8}[ss]
+				if ss > 2336 { // wo beginnt der Sektor? 00 FF FF ...
+					var h [24]byte
+					if pos < 24 {
+						continue
+					}
+					d.f.ReadAt(h[:], pos-24)
+					if off = 24; string(h[:12]) != cdSync {
+						if off = 16; string(h[8:20]) != cdSync {
+							continue
+						}
+					}
+				}
+				d.ss, d.base = ss, pos-off-16*ss
+				d.shift()
+				return true
+			}
+			i++
+		}
+	}
+	return false
+}
+
+const cdSync = "\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00"
+
+// shift: Beginnt die Datenspur nicht am Anfang der CD, zählen die Adressen darin
+// trotzdem von dort. Der oberste Ordner nennt seine eigene, daran zeigt es sich.
+func (d *discImg) shift() {
+	s, _, err := d.sector(16)
+	if err != nil {
+		return
+	}
+	root, n := d.parseRec(s[156:190], false)
+	if n == 0 {
+		return
+	}
+	for lba := uint32(17); lba < 16+300; lba++ {
+		if s, _, err := d.sector(lba); err != nil {
+			return
+		} else if r, n := d.parseRec(s, false); n > 0 && r.name == "." && r.dir && r.lba == root.lba {
+			d.base -= (int64(root.lba) - int64(lba)) * d.ss
+			d.moved = (root.lba - lba)
+			return
+		}
+	}
 }
 
 func ucs2(b []byte) string {
@@ -263,6 +388,9 @@ func (d *discImg) parseRec(b []byte, joliet bool) (discRec, int) {
 }
 
 func (d *discImg) readDir(dir discRec) ([]discRec, error) {
+	if dir.udf {
+		return d.udfList(dir)
+	}
 	nsec := int((dir.size + 2047) / 2048)
 	if nsec > 4096 {
 		nsec = 4096
@@ -320,6 +448,9 @@ type discReader struct {
 func (d *discImg) open(r discRec) *discReader { return &discReader{d: d, r: r} }
 
 func (fr *discReader) ReadAt(p []byte, off int64) (int, error) {
+	if fr.r.udf {
+		return fr.d.udfRead(fr.r, p, off)
+	}
 	if off >= fr.r.size {
 		return 0, io.EOF
 	}
@@ -368,14 +499,14 @@ func (fr *discReader) Close() error { return nil }
 // discSplit zerlegt einen Pfad in Image-Datei und inneren Pfad. ok=false: der
 // Pfad liegt in keinem Image.
 func discSplit(path string) (img, inner string, ok bool) {
-	if path == "" || isDevicePath(path) || path == computerPath || lxIs(path) {
+	if path == "" || isDevicePath(path) || path == computerPath {
 		return "", "", false
 	}
 	cur := filepath.Clean(path)
 	var rest []string
 	for {
 		if isDiscName(cur) {
-			if fi, err := os.Stat(lp(cur)); err == nil && fi.Mode().IsRegular() {
+			if fi, err := rdStat(cur); err == nil && fi.Mode().IsRegular() {
 				for i, j := 0, len(rest)-1; i < j; i, j = i+1, j-1 {
 					rest[i], rest[j] = rest[j], rest[i]
 				}
@@ -391,14 +522,18 @@ func discSplit(path string) (img, inner string, ok bool) {
 	}
 }
 
-// inDisc: liegt der Pfad IN einem Image (die Image-Datei selbst zählt nicht)?
-func inDisc(path string) bool {
-	_, inner, ok := discSplit(path)
-	return ok && inner != "" || lxIs(path)
-}
+// inImage: liegt der Pfad IN einem Image (die Image-Datei selbst zählt nicht)?
+func inImage(path string) bool { _, inner, ok := discSplit(path); return ok && inner != "" }
 
-// discView: zeigt die Spalte gerade den Inhalt eines Images (auch dessen Wurzel)?
-func discView(path string) bool { _, _, ok := discSplit(path); return ok || lxIs(path) }
+// isDisc: ein Image oder etwas darin.
+func isDisc(path string) bool { _, _, ok := discSplit(path); return ok }
+
+// inDisc: Andere Programme kommen nicht heran, weder in ein Image noch auf eine
+// Linux-Partition.
+func inDisc(path string) bool { return lxIs(path) || inImage(path) }
+
+// discView: zeigt die Spalte gerade so etwas (auch die Wurzel eines Images)?
+func discView(path string) bool { return lxIs(path) || isDisc(path) }
 
 var (
 	discMu    sync.Mutex
@@ -406,7 +541,7 @@ var (
 )
 
 func discGet(img string) (*discImg, error) {
-	st, err := os.Stat(lp(discResolve(img)))
+	st, err := rdStat(discResolve(img))
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +580,7 @@ func discRecOf(path string) (*discImg, discRec, error) {
 
 // innerFile: eine Datei aus einem CD-Image oder von einer Linux-Partition.
 func innerFile(path string) (io.ReaderAt, int64, error) {
-	if lxIs(path) {
+	if lxIs(path) && !inImage(path) {
 		f, err := lxOpen(path)
 		if err != nil {
 			return nil, 0, err
@@ -461,10 +596,10 @@ func innerFile(path string) (io.ReaderAt, int64, error) {
 
 // openAny öffnet eine Datei zum Lesen – auch aus einem CD-Image.
 func openAny(path string) (io.ReadCloser, error) {
-	if lxIs(path) {
+	if lxIs(path) && !inImage(path) {
 		return lxOpen(path)
 	}
-	if inDisc(path) {
+	if inImage(path) {
 		d, r, err := discRecOf(path)
 		if err != nil {
 			return nil, err
@@ -594,7 +729,7 @@ func isVCDTrack(path string) bool {
 
 // statAny: Änderungszeit und Größe – auch für Dateien in einem Image.
 func statAny(path string) (time.Time, int64, error) {
-	if inDisc(path) && !lxIs(path) {
+	if inImage(path) {
 		d, r, err := discRecOf(path)
 		if err != nil {
 			return time.Time{}, 0, err
@@ -616,7 +751,7 @@ func (a *app) discPull(src []source, target string, move bool) {
 		a.message("CD-Image", "Aus einem Image kann nur kopiert werden (es ist schreibgeschützt).\nEs wird kopiert.")
 	}
 	dst := a.abs(target)
-	var files, skipped int
+	var files, skipped, short int
 	var bytes int64
 	start := time.Now()
 	taken := map[string]bool{}
@@ -676,6 +811,9 @@ func (a *app) discPull(src []source, target string, move bool) {
 				}
 			}
 			out.Close()
+			if done < r.size {
+				short++
+			}
 			if !r.mtime.IsZero() {
 				os.Chtimes(lp(to), r.mtime, r.mtime)
 			}
@@ -709,6 +847,9 @@ func (a *app) discPull(src []source, target string, move bool) {
 	msg := fmt.Sprintf("%s (%s) aus dem Image kopiert – %s/s.", what, human(bytes), human(int64(float64(bytes)/secs)))
 	if skipped > 0 {
 		msg += fmt.Sprintf("\n%d gleich große Dateien waren schon da und wurden übersprungen.", skipped)
+	}
+	if short > 0 {
+		msg += fmt.Sprintf("\n\n⚠ %d Dateien sind unvollständig: Das Image ist beschädigt oder abgeschnitten.", short)
 	}
 	if err == errCancelled {
 		msg = "Abgebrochen. " + msg

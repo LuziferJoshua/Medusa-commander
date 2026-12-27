@@ -73,7 +73,7 @@ var tileKinds = func() map[string]int {
 		TileText:    ".txt .rtf .doc .docx .odt .md .log .nfo .csv .xls .xlsx .ods .ppt .pptx .odp .epub .mobi .azw .azw3 .eml .msg .ini .cfg .conf .srt .sub .vcf",
 		TileProgram: ".exe .msi .com .scr .appimage .deb .rpm .dll .sys .lnk",
 		TileCode:    ".html .htm .mht .xml .json .js .ts .css .php .py .go .c .cpp .h .cs .java .rs .sh .bat .cmd .ps1 .vbs .lua .sql .yml .yaml",
-		TileDisc:    ".iso .img .bin .nrg .mdf .cue .ccd .mds .vhd .vhdx .vmdk .vdi",
+		TileDisc:    ".bin .cue",
 		TilePDF:     ".pdf",
 	} {
 		for _, x := range strings.Fields(s) {
@@ -95,6 +95,8 @@ func tileKind(e *entry) int {
 		return TileStar
 	case e.dir:
 		return TileDir
+	case discExts[x] || vmExts[x]:
+		return TileDisc
 	case tileKinds[x] != 0:
 		return tileKinds[x]
 	case aggExt["img"][x]:

@@ -64,6 +64,13 @@ SPEZIALFUNKTIONEN
     ACHTUNG: Geht etwas schief, können alle Daten darauf verloren sein.
     Erst mit einer Platte testen, von der es eine Kopie gibt! Die Platte
     erst abziehen, wenn Medusa fertig ist. Einen Papierkorb gibt es dort nicht.
+  • CD-, DVD- und Blu-ray-Images wie einen Ordner öffnen (Doppelklick), auch
+    auf Linux-Partitionen: ISO, IMG, BIN/CUE, CloneCD (CCD/IMG/SUB), NRG,
+    MDF/MDS, CDI, BWI, B5I, B6I, TOAST, UDF. Gepackte Images (DAA, UIF, ISZ,
+    CHD ...) gehen nicht.
+  • Beim Sortieren kommen Images in „Disk-Images“ und virtuelle Rechner
+    (VDI, VMDK, VHD, VHDX, QCOW2, OVA ...) in „Virtuelle Rechner“.
+    Zusammengehörige Dateien bleiben in einem eigenen Ordner zusammen.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,6 +27,7 @@ const (
 	keepProg = "Programm"
 	keepProj = "Projekt"
 	keepDisc = "DVD/Blu-ray"
+	keepVM   = "Virtueller Rechner"
 )
 
 var projFiles = setOf("go.mod", "package.json", "cargo.toml", "pom.xml", "cmakelists.txt", "build.gradle", "pyvenv.cfg", "pyproject.toml", ".git", ".svn", ".hg")
@@ -67,6 +69,8 @@ func keepDir(path string) string {
 			return keepProj
 		case n == "unins000.exe" || n == "uninstall.exe":
 			return keepProg
+		case x == ".vbox" || x == ".vmx":
+			return keepVM
 		}
 		exe, dll = exe || x == ".exe", dll || x == ".dll"
 	}
@@ -92,7 +96,8 @@ var pcKinds = []struct {
 	name string
 	ext  map[string]bool
 }{
-	{"Disk-Images", setOf(".iso", ".img", ".nrg", ".dmg", ".wim", ".esd", ".toast", ".udf")},
+	{kindDisc, discExts},
+	{kindVM, vmExts},
 	{"Installationsdateien", setOf(".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".msu", ".deb", ".rpm")},
 	{"Schriften", setOf(".ttf", ".otf", ".ttc", ".woff", ".woff2", ".fon", ".pfb", ".pfm")},
 	{"3D-Druck & CAD", setOf(".stl", ".3mf", ".step", ".stp", ".iges", ".igs", ".dwg", ".dxf", ".f3d", ".skp", ".blend", ".fbx", ".glb", ".ply", ".gcode", ".scad", ".fcstd")},
@@ -143,12 +148,12 @@ var mediaKinds = func() []mediaKind {
 	}
 	add(sortApps, appExt)
 	for _, p := range pcKinds {
-		m := p.ext
-		if p.name == "Installationsdateien" {
-			m = setOf(".exe")
-			for e := range p.ext {
-				m[e] = true
-			}
+		m := maps.Clone(p.ext)
+		switch p.name {
+		case "Installationsdateien":
+			m[".exe"] = true
+		case kindDisc:
+			m[".bin"], m[".cue"], m[".sub"] = true, true, true
 		}
 		add(p.name, m)
 	}

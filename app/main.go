@@ -861,7 +861,7 @@ func (a *app) open() {
 		a.up(p)
 	case e.dir:
 		a.enter(p, e.name, "")
-	case isDiscName(e.name) && !inDisc(p.full(*e)) && discProbe(p.full(*e)):
+	case isDiscName(e.name) && !inImage(p.full(*e)) && discProbe(p.full(*e)):
 		a.enter(p, p.full(*e), "") // CD-/DVD-Image wie einen Ordner öffnen
 	case inDisc(p.full(*e)):
 		a.openFromDisc(p.full(*e))

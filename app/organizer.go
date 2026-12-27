@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -220,6 +221,7 @@ type sortFound struct {
 	other    int // unbekannte Art, bleibt liegen
 	system   int // Systemdateien
 	small    int
+	sets     int // Images aus mehreren Dateien, virtuelle Rechner
 	kept     int // Programm-, Projekt- und DVD-Ordner
 	keptName []string
 	problems []string
@@ -245,7 +247,7 @@ func isPhonePath(p string) bool { return mtpIsPath(p) || adbIsPath(p) }
 
 // sortTarget: Vorschlag für das Ziel. Das andere Fenster, wenn es taugt.
 func sortTarget(src []source, other string) string {
-	if other != "" && other != computerPath && !isDevicePath(other) && (lxIs(other) || !discView(other)) && !isLocalAgg(other) {
+	if other != "" && other != computerPath && !isDevicePath(other) && !isDisc(other) && !isLocalAgg(other) {
 		ok := true
 		for _, s := range src {
 			ok = ok && !samePath(other, s.path) && !isInside(other, s.path)
@@ -274,7 +276,7 @@ func (a *app) organizeFrom(src []source) {
 	case first == "" || first == computerPath:
 		a.message(title, "Bitte erst ein Laufwerk oder einen Ordner öffnen oder anklicken.")
 		return
-	case discView(first) && !lxIs(first):
+	case inImage(first) || src[0].contents && isDisc(first):
 		a.message(title, "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte erst mit F5 herauskopieren.")
 		return
 	case isLocalAgg(first):
@@ -332,7 +334,7 @@ func (a *app) organizeFrom(src []source) {
 		}, func(d int) { c.Music = (c.Music + d + len(musicPresets) + 1) % (len(musicPresets) + 1) },
 			"Nur bei „Art und Aufnahmedatum“: Musik mit Tags bekommt im Ordner „Audio“ eine eigene Ordnung, zum Beispiel nach Genre. Alles andere geht weiter nach Datum."},
 		{"Dateityp", func() string { return mediaKinds[kind].name }, func(d int) { kind = (kind + d + len(mediaKinds)) % len(mediaKinds) },
-			"Nur Dateien dieses Typs einsortieren. Bei Musik-Tags sind es immer Audiodateien."},
+			"Nur Dateien dieses Typs einsortieren. Bei Musik-Tags sind es immer Audiodateien.\nDisk-Images: ISO, IMG, BIN/CUE, CloneCD, NRG, MDF und viele andere. Virtuelle Rechner: VirtualBox, VMware, Hyper-V, QEMU. Was aus mehreren Dateien besteht, bekommt einen eigenen Ordner und bleibt zusammen.\n⚠ Verschobene virtuelle Rechner muss man in ihrem Programm neu hinzufügen."},
 		{"Nach Herkunft trennen", func() string { return catText[c.Cat] }, func(d int) { c.Cat = (c.Cat + d + len(catText)) % len(catText) },
 			"In jeder Art: Im Ordner Bilder entstehen Kamera-Bilder, WhatsApp-Bilder, Download-Bilder, KI-Bilder, Screenshots und Sonstige Bilder. Ebenso bei Videos, Audio, Dokumenten, PDFs und Archiven.\nWhatsApp & Co. ganz extra: Es entsteht ein Ordner WhatsApp, darin Bilder, Videos, Sprachnachrichten, Dokumente und Chat-Sicherungen. Ebenso für Telegram, Signal, Facebook, Instagram, TikTok und Snapchat. Medusa erkennt sie am Ordner- und Dateinamen. Gilt für „Art und Aufnahmedatum“."},
 		{"Kleine Dateien", func() string {
@@ -374,7 +376,7 @@ func (a *app) organizeFrom(src []source) {
 			return
 		}
 		switch {
-		case isDevicePath(job.target) || discView(job.target) && !lxIs(job.target) || isLocalAgg(job.target) || job.target == computerPath:
+		case isDevicePath(job.target) || isDisc(job.target) || isLocalAgg(job.target) || job.target == computerPath:
 			a.message(title, "Das Ziel muss ein Ordner auf einem Laufwerk des PCs sein.")
 			continue
 		case job.move && slices.ContainsFunc(src, func(s source) bool { return winRoot(s.path) }):
@@ -598,6 +600,7 @@ func (f *sortFound) text() string {
 		{f.stay, "mit gleichem Namen gibt es am Ziel schon, die vorhandenen bleiben"},
 		{f.over, "ersetzen eine vorhandene Datei (wird überschrieben)"},
 		{f.undated, "ohne Datum kommen in „" + sortNoDate + "“"}, {f.small, "kleine Bilder, Videos und Audios kommen in eigene Ordner"},
+		{f.sets, "Images und virtuelle Rechner aus mehreren Dateien bekommen je einen eigenen Ordner"},
 		{f.other, "unbekannter Art (bleiben liegen)"}, {f.system, "Systemdateien ausgelassen (bleiben liegen)"},
 		{f.kept, "Programm-, Projekt- und DVD-Ordner bleiben ganz (" + strings.Join(f.keptName, ", ") + ")"},
 		{len(f.problems), "Ordner oder Dateien waren nicht lesbar"}} {
@@ -646,7 +649,40 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			return samePath(dst, s.path) || isInside(dst, s.path) && !isInside(j.target, s.path)
 		})
 	}
-	add := func(root, path string, d fs.DirEntry) error {
+	// place: der Ordner nach den Ebenen des Musters
+	place := func(ctx sortCtx, levels []string) (dir string, noDate bool) {
+		dir = j.target
+		if !slices.Contains(levels, "art") {
+			dir = filepath.Join(dir, ctx.top)
+		}
+		for _, lv := range levels {
+			if lv == "art" {
+				dir = filepath.Join(dir, ctx.top)
+			}
+			switch {
+			case lv == "klein":
+				dir = filepath.Join(dir, ctx.sub)
+			case !ctx.mtime.IsZero() || !dateTokens[lv]:
+				if dir = filepath.Join(dir, sanitizeName(token(lv, ctx))); lv == "art" {
+					dir = filepath.Join(dir, ctx.sub)
+				}
+			case !noDate:
+				dir, noDate = filepath.Join(dir, sortNoDate), true
+			}
+		}
+		return dir, noDate
+	}
+	relOf := func(root, path string) string { // mit dem Namen der Quelle: „Stickers“ zählt
+		rel, err := filepath.Rel(filepath.Dir(root), path)
+		if err != nil {
+			rel = filepath.Base(path)
+		}
+		return rel
+	}
+	var parts []sortPart // was zu einem Image oder virtuellen Rechner gehören kann, kommt zum Schluss
+	var sets []*sortSet
+	// kind "": nach dem Namen
+	add := func(root, path string, d fs.DirEntry, kind string) error {
 		name := d.Name()
 		low := strings.ToLower(name)
 		ext := strings.TrimPrefix(filepath.Ext(low), ".")
@@ -655,7 +691,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			p.skip(path, fileSize(d), -1, stSys)
 			return nil
 		}
-		if j.way == byTags && !audioExt[ext] || j.way != byTags && !extAllowed(name, j.exts) {
+		if j.way == byTags && !audioExt[ext] || j.way != byTags && kind == "" && !extAllowed(name, j.exts) {
 			return nil
 		}
 		in, err := d.Info()
@@ -669,11 +705,13 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			last = time.Now()
 			show(fmt.Sprintf("%s Dateien", thousands(int64(n))))
 		}
-		rel, err := filepath.Rel(filepath.Dir(root), path) // mit dem Namen der Quelle: „Stickers“ zählt
-		if err != nil {
-			rel = name
+		rel := relOf(root, path)
+		if ctx.kind = kind; kind == "" {
+			ctx.kind = sortKindPC(rel)
 		}
-		ctx.kind = sortKindPC(rel)
+		if ctx.kind == sortOther && len(j.exts) > 0 && inSet("."+ext) { // Images gewählt, das ist keines
+			return nil
+		}
 		if ctx.kind == sortOther && j.way == byKind && !j.other {
 			found.other++
 			p.skip(path, in.Size(), -1, stKind)
@@ -697,33 +735,11 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		if small && !slices.Contains(levels, "art") {
 			levels = append(slices.Clone(levels), "klein")
 		}
-		place := func(ctx sortCtx) (dir string, noDate bool) {
-			dir = j.target
-			if !slices.Contains(levels, "art") {
-				dir = filepath.Join(dir, ctx.top)
-			}
-			for _, lv := range levels {
-				if lv == "art" {
-					dir = filepath.Join(dir, ctx.top)
-				}
-				switch {
-				case lv == "klein":
-					dir = filepath.Join(dir, ctx.sub)
-				case !ctx.mtime.IsZero() || !dateTokens[lv]:
-					if dir = filepath.Join(dir, sanitizeName(token(lv, ctx))); lv == "art" {
-						dir = filepath.Join(dir, ctx.sub)
-					}
-				case !noDate:
-					dir, noDate = filepath.Join(dir, sortNoDate), true
-				}
-			}
-			return dir, noDate
-		}
-		dir, noDate := place(ctx)
+		dir, noDate := place(ctx, levels)
 		for _, was := range []string{"", catOf(rel, ctx.kind)} { // früher anders einsortiert?
 			c := ctx
 			c.top, c.sub = "", was
-			d, _ := place(c)
+			d, _ := place(c, levels)
 			if old := filepath.Join(d, name); j.way == byKind && d != dir && !samePath(old, path) && !inSrc(old) {
 				if st, err := rdLstat(old); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
 					if h := sum(path); h != "" && h == sum(old) {
@@ -827,7 +843,24 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 					samePath(path, j.target)) { // was schon im Ziel liegt, ist sortiert
 					return fs.SkipDir
 				}
-				if fp != base && !j.whole && keepDir(path) != "" {
+				keep := ""
+				if fp != base {
+					keep = keepDir(path)
+				}
+				if keep == keepVM {
+					if j.way == byTags {
+						return fs.SkipDir
+					}
+					s, err := vmDir(root, path, stop, func(f string) {
+						found.problems = append(found.problems, f)
+						p.skip(f, -1, -1, stLock)
+					})
+					if err == nil && len(s.parts) > 0 && s.allowed(j.exts) {
+						sets = append(sets, s)
+					}
+					return cmp.Or(err, fs.SkipDir)
+				}
+				if keep != "" && !j.whole {
 					p.skip(path, -1, -1, stWhole)
 					if found.kept++; len(found.keptName) < 3 {
 						found.keptName = append(found.keptName, d.Name())
@@ -839,10 +872,109 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			if !d.Type().IsRegular() {
 				return nil
 			}
-			return add(root, path, d)
+			if j.way != byTags && inSet(strings.ToLower(filepath.Ext(path))) && !sysJunk(d.Name()) {
+				if in, err := d.Info(); err == nil {
+					parts = append(parts, sortPart{path: path, root: root, d: d, in: in})
+					return nil
+				}
+			}
+			return add(root, path, d, "")
 		})
 		if err != nil {
 			return nil, found, err
+		}
+	}
+	if len(parts)+len(sets) == 0 {
+		return p, found, nil
+	}
+	show("Images und virtuelle Rechner ...")
+	made, extra := makeSets(parts)
+	if len(extra) > 0 { // Tonspuren aus einem CUE-Blatt gehören zum Image, nicht zur Musik
+		pull := map[string]bool{}
+		for f, s := range extra {
+			if in, err := rdLstat(f); err == nil && in.Mode().IsRegular() {
+				s.parts = append(s.parts, sortPart{path: f, root: s.parts[0].root, d: fs.FileInfoToDirEntry(in), in: in, to: filepath.Base(f)})
+				pull[strings.ToLower(f)] = true
+			}
+		}
+		p.files = slices.DeleteFunc(p.files, func(f fileItem) bool {
+			out := pull[strings.ToLower(f.src)]
+			if out {
+				delete(j.taken, strings.ToLower(f.dst))
+				p.bytes -= f.size
+			}
+			return out
+		})
+	}
+	for _, s := range append(sets, made...) {
+		if !s.whole && (len(s.parts) == 1 || s.kind == "") {
+			for _, x := range s.parts {
+				if s.kind != "" && !s.allowed(j.exts) {
+					continue
+				}
+				if err := add(x.root, x.path, x.d, s.kind); err != nil {
+					return nil, found, err
+				}
+			}
+			continue
+		}
+		if !s.allowed(j.exts) {
+			continue
+		}
+		m := s.main()
+		ctx := sortCtx{mtime: m.in.ModTime(), base: s.name, kind: s.kind}
+		if j.way == byKind {
+			ctx.mtime = sortDate(m.path, m.in.ModTime(), now)
+			ctx.top, ctx.sub, _ = j.group(relOf(m.root, m.path), m.path, s.kind, m.in.Size())
+		}
+		dir, noDate := place(ctx, j.levels)
+		look := func(x sortPart, dst string) (int, error) {
+			if samePath(x.path, dst) {
+				return setHere, nil
+			}
+			there, size := dst, int64(-1)
+			if o, ok := j.taken[strings.ToLower(dst)]; ok {
+				if there, size = o.src, o.size; samePath(there, x.path) { // doppelt ausgewählt
+					return setTwin, nil
+				}
+			} else if st, err := rdLstat(dst); err == nil {
+				if st.Mode().IsRegular() {
+					size = st.Size()
+				}
+			} else if notThere(err) {
+				return setFree, nil
+			}
+			if size == x.in.Size() {
+				if h := sum(x.path); h != "" && h == sum(there) {
+					return setTwin, nil
+				}
+			}
+			return setClash, nil
+		}
+		to, what, i, err := putSet(s, dir, look, stop)
+		if err != nil {
+			return nil, found, err
+		}
+		fresh := false
+		for k, x := range s.parts {
+			switch what[k] {
+			case setHere:
+				found.placed++
+				p.skip(x.path, x.in.Size(), -1, stPlaced)
+			case setTwin:
+				found.same++
+				p.skip(x.path, x.in.Size(), -1, stTwin)
+			default:
+				put(x.path, filepath.Join(to, x.to), x.in, nil)
+				if fresh = true; noDate {
+					found.undated++
+				}
+			}
+		}
+		if fresh {
+			if found.sets++; i > 1 {
+				found.numbered++
+			}
 		}
 	}
 	return p, found, nil

@@ -828,7 +828,7 @@ func lxQuick(root string) (out []entry) {
 // Freigabe). Sagt es auch.
 func (a *app) readOnly(path string) bool {
 	switch {
-	case lxIs(path):
+	case lxIs(path) && !isDisc(path):
 		return !a.lxUnlock(path)
 	case discView(path):
 		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")

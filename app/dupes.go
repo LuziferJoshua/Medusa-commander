@@ -238,7 +238,7 @@ func findDupes(roots []string, o dupeOpt, stop func() bool, show func(string)) (
 				if mediaSkipDir(root, filepath.Dir(p), d.Name(), wide) || len(roots) > 1 && samePath(p, roots[1-side]) { // die andere Spalte liegt hierin
 					return filepath.SkipDir
 				}
-				if !o.all && keepDir(p) != "" {
+				if k := keepDir(p); !o.all && k != "" && k != keepVM {
 					note.kept++
 					return filepath.SkipDir
 				}
