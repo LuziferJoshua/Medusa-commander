@@ -277,7 +277,7 @@ func (a *app) organizeFrom(src []source) {
 		a.message(title, "Bitte erst ein Laufwerk oder einen Ordner öffnen oder anklicken.")
 		return
 	case inImage(first) || src[0].contents && isDisc(first):
-		a.message(title, "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte erst mit F5 herauskopieren.")
+		a.message(title, "Ein Image kann nur gelesen werden.\nDateien bitte erst mit F5 herauskopieren.")
 		return
 	case isLocalAgg(first):
 		a.message(title, "Das ist eine Sammelansicht. Bitte einen echten Ordner oder ein Laufwerk wählen.")

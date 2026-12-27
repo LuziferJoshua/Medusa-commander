@@ -935,7 +935,11 @@ func (a *app) drawInfo(x, w, i int) {
 	if a.infoPath != o.path {
 		a.infoPath, a.infoDisk = o.path, inspectDisk(o.path)
 	}
-	free, total := freeSpace(o.path)
+	if t := time.Now(); a.infoPath != a.spacePath || a.jobsActive() > 0 && t.Sub(a.spaceAt) > 2*time.Second {
+		a.spacePath, a.spaceAt = a.infoPath, t
+		a.spaceFree, a.spaceAll = freeSpace(o.path)
+	}
+	free, total := a.spaceFree, a.spaceAll
 	files, dirs := 0, 0
 	var sum int64
 	for _, e := range o.entries {

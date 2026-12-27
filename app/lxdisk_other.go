@@ -27,3 +27,6 @@ func lxList() (out []lxDisk) {
 func lxInspect(p *lxPart) diskInfo {
 	return diskInfo{number: 1000 + p.disk.number, key: "linux-" + p.name, bus: "USB", rotating: true, bytes: p.size}
 }
+
+// lxDevices: hier nicht bekannt, dann wird jedes Mal nachgefragt.
+func lxDevices() string { return "" }

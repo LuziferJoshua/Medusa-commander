@@ -68,9 +68,20 @@ SPEZIALFUNKTIONEN
     auf Linux-Partitionen: ISO, IMG, BIN/CUE, CloneCD (CCD/IMG/SUB), NRG,
     MDF/MDS, CDI, BWI, B5I, B6I, TOAST, UDF. Gepackte Images (DAA, UIF, ISZ,
     CHD ...) gehen nicht.
+  • Festplatten virtueller Rechner genauso öffnen, nur zum Lesen: VirtualBox
+    (VDI), VMware (VMDK), Hyper-V/Virtual PC (VHDX, VHD), QEMU (QCOW2), OVA
+    und einfache Abbilder (IMG), auch Disketten (IMA, VFD). Jede Partition
+    ist ein Ordner: NTFS, FAT, exFAT, ext2/3/4. Schnappschüsse gehen bei
+    VirtualBox, VMware und QEMU, bei Hyper-V nicht. Den Rechner vorher bitte
+    herunterfahren.
+  • Beschädigte virtuelle Festplatten: Wo es Sicherungskopien der wichtigsten
+    Tabellen gibt, liest Medusa die („gerettet“). Das Image selbst wird nie
+    verändert.
   • Beim Sortieren kommen Images in „Disk-Images“ und virtuelle Rechner
     (VDI, VMDK, VHD, VHDX, QCOW2, OVA ...) in „Virtuelle Rechner“.
     Zusammengehörige Dateien bleiben in einem eigenen Ordner zusammen.
+  • Im Leerlauf dürfen Festplatten schlafen: Medusa fragt sie nicht mehr
+    regelmäßig ab.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

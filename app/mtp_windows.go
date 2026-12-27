@@ -21,6 +21,7 @@ var (
 	mtpDevCache      []driveInfo
 	mtpDevAt         time.Time
 	mtpDevRefreshing bool
+	mtpLook          phoneLook
 	mtpDevWait       = 6 * time.Second // nach einem Hänger länger
 	mtpDevNote       string
 	mtpListMu        sync.Mutex
@@ -119,7 +120,7 @@ const psSeen = `$ErrorActionPreference='SilentlyContinue'
 $s=New-Object -ComObject Shell.Application
 $pc=$s.Namespace(17)
 $o=@()
-foreach($i in $pc.Items()){ if($i.IsFolder -and ($i.Path -notmatch '^[A-Za-z]:')){ $o+=[PSCustomObject]@{ n=$i.Name; p=[string]$i.Path } } }
+foreach($i in $pc.Items()){ if(($i.Path -notmatch '^[A-Za-z]:') -and $i.IsFolder){ $o+=[PSCustomObject]@{ n=$i.Name; p=[string]$i.Path } } }
 ConvertTo-Json -Compress @($o)`
 
 // mtpSeenNow fragt frisch, welche tragbaren Geräte Windows zeigt.
@@ -170,7 +171,17 @@ func mtpDevicesReal() []driveInfo {
 	d, fresh, busy := mtpDevCache, time.Since(mtpDevAt) < mtpDevWait, mtpDevRefreshing
 	if !fresh && !busy && !mtpCopying.Load() && !mtpSetup.Load() && Focused.Load() { // während einer Kopie das Gerät in Ruhe lassen
 		mtpDevRefreshing = true
-		go mtpEnumerate()
+		go func() {
+			nodes := usbNodes()
+			mtpListMu.Lock()
+			if !mtpLook.want(time.Now(), nodes, len(mtpDevCache)) {
+				mtpDevAt, mtpDevRefreshing = time.Now(), false
+				mtpListMu.Unlock()
+				return
+			}
+			mtpListMu.Unlock()
+			mtpEnumerate()
+		}()
 	}
 	mtpListMu.Unlock()
 	return d

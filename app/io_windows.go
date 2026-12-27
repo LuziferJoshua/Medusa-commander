@@ -295,7 +295,14 @@ func isDiskFull(err error) bool {
 
 // ---- Laufwerke ----
 
-func listDrives() []driveInfo {
+func listDrives() []driveInfo { return drivesNow(false) }
+
+// quietDrives: dasselbe für den Hintergrund, ohne eine Festplatte zu wecken.
+func quietDrives() []driveInfo { return drivesNow(true) }
+
+var driveSeen driveMemo
+
+func drivesNow(quiet bool) []driveInfo {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {
 		return nil
@@ -306,44 +313,51 @@ func listDrives() []driveInfo {
 			continue
 		}
 		root := string(rune('A'+i)) + `:\`
-		p, _ := windows.UTF16PtrFromString(root)
-		d := driveInfo{root: root}
-		switch windows.GetDriveType(p) {
-		case windows.DRIVE_REMOVABLE:
-			d.kind = "Wechsel"
-		case windows.DRIVE_FIXED:
-			d.kind = "Fest"
-		case windows.DRIVE_REMOTE:
-			d.kind = "Netz"
-		case windows.DRIVE_CDROM:
-			d.kind = "CD/DVD"
-		case windows.DRIVE_RAMDISK:
-			d.kind = ramDisk
-		default:
-			d.kind = "?"
+		if d, ok := driveSeen.get(root, dosDevice(root), quiet, func() (driveInfo, bool) { return askDrive(root) }); ok {
+			out = append(out, d)
 		}
-		if d.kind != "Netz" { // nicht erreichbare Netzlaufwerke würden blockieren
-			var label [260]uint16
-			if windows.GetVolumeInformation(p, &label[0], 260, nil, nil, nil, nil, 0) == nil {
-				d.label = windows.UTF16ToString(label[:])
-			}
-			d.free, d.total = freeSpace(root)
-		}
-		if d.kind == "Fest" && isRamName(dosDevice(root), "", d.label) {
-			d.kind = ramDisk
-		}
-		if d.kind != "Netz" && d.kind != "CD/DVD" && d.total == 0 && d.label == "" {
-			if d.kind == "Wechsel" { // leerer Kartenleser
-				continue
-			}
-			d.label = "(nicht formatiert)" // zum Beispiel eine frische RAM-Disk
-		}
-		out = append(out, d)
 	}
 	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // Handys/Tablets: MTP und USB-Debugging
-	out = append(out, lxDrives()...)                              // Linux-Partitionen
+	out = append(out, lxDrives(quiet)...)                         // Linux-Partitionen
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice (Apple)
 	return out
+}
+
+// askDrive fragt das Laufwerk selbst. ok=false: gehört nicht in die Liste.
+func askDrive(root string) (driveInfo, bool) {
+	p, _ := windows.UTF16PtrFromString(root)
+	d := driveInfo{root: root}
+	switch windows.GetDriveType(p) {
+	case windows.DRIVE_REMOVABLE:
+		d.kind = "Wechsel"
+	case windows.DRIVE_FIXED:
+		d.kind = "Fest"
+	case windows.DRIVE_REMOTE:
+		d.kind = "Netz"
+	case windows.DRIVE_CDROM:
+		d.kind = "CD/DVD"
+	case windows.DRIVE_RAMDISK:
+		d.kind = ramDisk
+	default:
+		d.kind = "?"
+	}
+	if d.kind != "Netz" { // nicht erreichbare Netzlaufwerke würden blockieren
+		var label [260]uint16
+		if windows.GetVolumeInformation(p, &label[0], 260, nil, nil, nil, nil, 0) == nil {
+			d.label = windows.UTF16ToString(label[:])
+		}
+		d.free, d.total = freeSpace(root)
+	}
+	if d.kind == "Fest" && isRamName(dosDevice(root), "", d.label) {
+		d.kind = ramDisk
+	}
+	if d.kind != "Netz" && d.kind != "CD/DVD" && d.total == 0 && d.label == "" {
+		if d.kind == "Wechsel" { // leerer Kartenleser
+			return d, false
+		}
+		d.label = "(nicht formatiert)" // zum Beispiel eine frische RAM-Disk
+	}
+	return d, true
 }
 
 // isCannotMake: Windows bekommt keinen Eintrag mehr im Ordner unter (FAT).

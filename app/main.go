@@ -38,6 +38,10 @@ type app struct {
 	quit            bool
 	infoPath        string
 	infoDisk        diskInfo
+	spacePath       string // dafür gelten die nächsten drei
+	spaceAt         time.Time
+	spaceFree       int64
+	spaceAll        int64
 	mtpFresh        map[string][]mtpEntry    // frisch gelesene Handy-Ordner, noch nicht angezeigt
 	pendingPhones   []plug                   // neu erkannte Handys für den Selbsttest
 	formDec         map[string]func(float64) // dasselbe mit Komma
@@ -523,7 +527,7 @@ func (a *app) reload() {
 			path = up
 		}
 	}
-	a.infoPath = ""
+	a.infoPath, a.spacePath = "", "?"
 }
 
 func (a *app) enter(p *panel, path, focus string) {
@@ -861,8 +865,8 @@ func (a *app) open() {
 		a.up(p)
 	case e.dir:
 		a.enter(p, e.name, "")
-	case isDiscName(e.name) && !inImage(p.full(*e)) && discProbe(p.full(*e)):
-		a.enter(p, p.full(*e), "") // CD-/DVD-Image wie einen Ordner öffnen
+	case isDiscName(e.name) && !inImage(p.full(*e)) && (vmExt[strings.ToLower(filepath.Ext(e.name))] || discProbe(p.full(*e))):
+		a.enter(p, p.full(*e), "") // CD-Image oder virtuelle Festplatte wie einen Ordner öffnen, oder sagen, warum nicht
 	case inDisc(p.full(*e)):
 		a.openFromDisc(p.full(*e))
 	default:

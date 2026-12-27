@@ -28,7 +28,7 @@ func (a *app) watchDrives() {
 		if n++; n%4 == 0 {
 			noteNoDrive()
 		}
-		cur := listDrives()
+		cur := quietDrives()
 		now, wait := plugKeys(cur)
 		if len(now)+len(phones) > 0 {
 			nodes := usbNodes()

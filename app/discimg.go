@@ -18,6 +18,7 @@ import (
 )
 
 // CD-/DVD-/Blu-ray-Images wie Ordner öffnen – nur lesen, auch auf Linux-Partitionen.
+// Festplatten virtueller Rechner und Disketten: vmdisk.go, vmfs.go.
 // Erkannt werden ISO-Images (2048 Byte je Sektor) und rohe Images (2352 bzw.
 // 2448 Byte je Sektor, z. B. CloneCD-.img, .bin, .mdf), auch mit Nero-Vorspann.
 // Liegt der Anfang woanders (DiscJuggler, BlindWrite ...), wird er gesucht.
@@ -27,9 +28,13 @@ import (
 
 var discExt = map[string]bool{".iso": true, ".img": true, ".bin": true, ".nrg": true,
 	".mdf": true, ".cue": true, ".ccd": true, ".mds": true, ".toast": true, ".udf": true, ".cdi": true,
-	".bwt": true, ".bwi": true, ".b5t": true, ".b5i": true, ".b6t": true, ".b6i": true, ".pdi": true, ".cif": true, ".c2d": true, ".gi": true}
+	".bwt": true, ".bwi": true, ".b5t": true, ".b5i": true, ".b6t": true, ".b6i": true, ".pdi": true, ".cif": true, ".c2d": true, ".gi": true,
+	".ima": true, ".vfd": true, ".flp": true} // Disketten
 
-func isDiscName(name string) bool { return discExt[strings.ToLower(filepath.Ext(name))] }
+func isDiscName(name string) bool {
+	x := strings.ToLower(filepath.Ext(name))
+	return discExt[x] || vmExt[x]
+}
 
 type discRec struct {
 	name   string
@@ -42,6 +47,10 @@ type discRec struct {
 	udf    bool     // aus einem UDF-Dateisystem, dann zählen runs und data
 	runs   []udfRun // wo der Inhalt liegt
 	data   []byte   // kleine Dateien ganz
+	vol    volume   // aus einer virtuellen Festplatte, dann zählt nur node
+	node   any
+	link   bool  // Linux: eine Verknüpfung, gezeigt wird das Ziel
+	lost   error // darum ist nichts darüber bekannt
 }
 
 type discImg struct {
@@ -55,6 +64,16 @@ type discImg struct {
 	joliet bool
 	root   discRec
 	label  string
+	vm     []io.Closer // eine virtuelle Festplatte
+}
+
+func (d *discImg) close() {
+	if d.f != nil {
+		d.f.Close()
+	}
+	for _, c := range d.vm {
+		c.Close()
+	}
 }
 
 // discResolve: zur Steuerdatei (.cue, .ccd, .mds) die eigentliche Datendatei.
@@ -127,6 +146,20 @@ func cueFiles(path string) (out []string) {
 var errNotDisc = errors.New("kein CD-/DVD-Image (kein ISO-9660-Dateisystem gefunden)")
 
 func discOpen(path string) (*discImg, error) {
+	ext := strings.ToLower(filepath.Ext(path))
+	if vmExt[ext] {
+		return vmOpen(path)
+	}
+	d, err := cdOpen(path)
+	if err == errNotDisc && (ext == ".img" || ext == ".ima" || ext == ".vfd" || ext == ".flp" || ext == ".bin") {
+		if v, bad := vmOpen(path); bad == nil { // Diskette oder Abbild einer Festplatte
+			return v, nil
+		}
+	}
+	return d, err
+}
+
+func cdOpen(path string) (*discImg, error) {
 	data := discResolve(path)
 	st, err := rdStat(data)
 	if err != nil {
@@ -388,6 +421,12 @@ func (d *discImg) parseRec(b []byte, joliet bool) (discRec, int) {
 }
 
 func (d *discImg) readDir(dir discRec) ([]discRec, error) {
+	if dir.lost != nil {
+		return nil, dir.lost
+	}
+	if dir.vol != nil {
+		return dir.vol.list(dir.node)
+	}
 	if dir.udf {
 		return d.udfList(dir)
 	}
@@ -420,9 +459,9 @@ func (d *discImg) readDir(dir discRec) ([]discRec, error) {
 func (d *discImg) lookup(inner string) (discRec, error) {
 	cur := d.root
 	for _, part := range strings.FieldsFunc(inner, func(r rune) bool { return r == '\\' || r == '/' }) {
-		list, err := d.readDir(cur)
-		if err != nil {
-			return discRec{}, err
+		list, bad := d.readDir(cur)
+		if bad != nil && len(list) == 0 {
+			return discRec{}, bad
 		}
 		found := false
 		for _, r := range list {
@@ -430,6 +469,9 @@ func (d *discImg) lookup(inner string) (discRec, error) {
 				cur, found = r, true
 				break
 			}
+		}
+		if !found && bad != nil {
+			return discRec{}, bad
 		}
 		if !found {
 			return discRec{}, fmt.Errorf("„%s“ nicht im Image gefunden", part)
@@ -448,6 +490,12 @@ type discReader struct {
 func (d *discImg) open(r discRec) *discReader { return &discReader{d: d, r: r} }
 
 func (fr *discReader) ReadAt(p []byte, off int64) (int, error) {
+	if fr.r.lost != nil {
+		return 0, fr.r.lost
+	}
+	if fr.r.vol != nil {
+		return fr.r.vol.readAt(fr.r, p, off)
+	}
 	if fr.r.udf {
 		return fr.d.udfRead(fr.r, p, off)
 	}
@@ -556,7 +604,7 @@ func discGet(img string) (*discImg, error) {
 	}
 	if len(discCache) >= 4 {
 		for k, old := range discCache {
-			old.f.Close()
+			old.close()
 			delete(discCache, k)
 		}
 	}
@@ -748,88 +796,14 @@ func statAny(path string) (time.Time, int64, error) {
 // („Name (1).ext“) – überschrieben wird nichts.
 func (a *app) discPull(src []source, target string, move bool) {
 	if move {
-		a.message("CD-Image", "Aus einem Image kann nur kopiert werden (es ist schreibgeschützt).\nEs wird kopiert.")
+		a.message("Image", "Aus einem Image kann nur kopiert werden (es ist schreibgeschützt).\nEs wird kopiert.")
 	}
 	dst := a.abs(target)
-	var files, skipped, short int
-	var bytes int64
+	var c discCopy
 	start := time.Now()
-	taken := map[string]bool{}
-	err := a.busy("Aus dem CD-Image kopieren ...", func(stop func() bool, show func(string)) error {
-		var copyRec func(d *discImg, r discRec, to string) error
-		copyRec = func(d *discImg, r discRec, to string) error {
-			if stop() {
-				return errCancelled
-			}
-			if r.dir {
-				if err := os.MkdirAll(lp(to), 0o777); err != nil {
-					return err
-				}
-				list, err := d.readDir(r)
-				if err != nil {
-					return err
-				}
-				for _, c := range list {
-					if err := copyRec(d, c, filepath.Join(to, c.name)); err != nil {
-						return err
-					}
-				}
-				return nil
-			}
-			if st, err := os.Stat(lp(to)); err == nil {
-				if st.Size() == r.size {
-					skipped++
-					return nil
-				}
-				to = freeDupName(to, taken)
-			}
-			out, err := os.Create(lp(to))
-			if err != nil {
-				return err
-			}
-			buf := make([]byte, 1<<20)
-			rd := d.open(r)
-			var done int64
-			for done < r.size {
-				if stop() {
-					out.Close()
-					os.Remove(lp(to))
-					return errCancelled
-				}
-				n, rerr := rd.ReadAt(buf[:min(int64(len(buf)), r.size-done)], done)
-				if n > 0 {
-					if _, werr := out.Write(buf[:n]); werr != nil {
-						out.Close()
-						return werr
-					}
-					done += int64(n)
-					bytes += int64(n)
-					show(fmt.Sprintf("%d Dateien · %s · %s", files+1, human(bytes), r.name))
-				}
-				if rerr != nil {
-					break
-				}
-			}
-			out.Close()
-			if done < r.size {
-				short++
-			}
-			if !r.mtime.IsZero() {
-				os.Chtimes(lp(to), r.mtime, r.mtime)
-			}
-			files++
-			return nil
-		}
-		for _, s := range src {
-			d, r, err := discRecOf(s.path)
-			if err != nil {
-				return err
-			}
-			if err := copyRec(d, r, filepath.Join(dst, r.name)); err != nil {
-				return err
-			}
-		}
-		return nil
+	err := a.busy("Aus dem Image kopieren ...", func(stop func() bool, show func(string)) error {
+		c.stop, c.show = stop, show
+		return c.run(src, dst)
 	})
 	var ch idxChange
 	ch.add(&ch.tree, dst)
@@ -840,19 +814,150 @@ func (a *app) discPull(src []source, target string, move bool) {
 		return
 	}
 	secs := max(time.Since(start).Seconds(), 0.001)
-	what := fmt.Sprintf("%d Dateien", files)
-	if files == 1 {
+	what := fmt.Sprintf("%d Dateien", c.files)
+	if c.files == 1 {
 		what = "1 Datei"
 	}
-	msg := fmt.Sprintf("%s (%s) aus dem Image kopiert – %s/s.", what, human(bytes), human(int64(float64(bytes)/secs)))
-	if skipped > 0 {
-		msg += fmt.Sprintf("\n%d gleich große Dateien waren schon da und wurden übersprungen.", skipped)
-	}
-	if short > 0 {
-		msg += fmt.Sprintf("\n\n⚠ %d Dateien sind unvollständig: Das Image ist beschädigt oder abgeschnitten.", short)
-	}
+	msg := fmt.Sprintf("%s (%s) aus dem Image kopiert – %s/s.", what, human(c.bytes), human(int64(float64(c.bytes)/secs))) + c.notes()
 	if err == errCancelled {
 		msg = "Abgebrochen. " + msg
 	}
-	a.message("CD-Image", msg)
+	a.message("Image", msg)
+}
+
+// discCopy holt Dateien aus einem Image. Was sich nicht lesen lässt, hält den Rest nicht auf.
+type discCopy struct {
+	stop           func() bool
+	show           func(string)
+	files, skipped int
+	short          int // angefangen, aber das Ende fehlt
+	links          int // Verknüpfungen, ihr Ziel liegt woanders im Image
+	bytes          int64
+	failed         []string // „Name: Grund“
+	lost           int
+	taken          map[string]bool
+	buf            []byte
+}
+
+func (c *discCopy) run(src []source, dst string) error {
+	c.taken, c.buf = map[string]bool{}, make([]byte, 1<<20)
+	for _, s := range src {
+		d, r, err := discRecOf(s.path)
+		if err != nil {
+			return err
+		}
+		if err := c.copy(d, r, filepath.Join(dst, r.name), 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *discCopy) fail(name string, err error) {
+	if c.lost++; len(c.failed) < 3 {
+		c.failed = append(c.failed, name+": "+err.Error())
+	}
+}
+
+func (c *discCopy) copy(d *discImg, r discRec, to string, depth int) error {
+	switch {
+	case c.stop():
+		return errCancelled
+	case r.link && depth > 0: // sonst käme alles doppelt, oder es ginge im Kreis
+		c.links++
+		return nil
+	case r.lost != nil:
+		c.fail(r.name, r.lost)
+		return nil
+	case r.dir && depth > 200:
+		c.fail(r.name, errVMBad) // ein beschädigter Ordner, der sich selbst enthält
+		return nil
+	case r.dir:
+		if err := os.MkdirAll(lp(to), 0o777); err != nil {
+			return err
+		}
+		list, err := d.readDir(r)
+		if err != nil {
+			c.fail(r.name, err)
+		}
+		for _, x := range list {
+			if err := c.copy(d, x, filepath.Join(to, x.name), depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if st, err := os.Stat(lp(to)); err == nil {
+		if st.Size() == r.size {
+			c.skipped++
+			return nil
+		}
+		to = freeDupName(to, c.taken)
+	}
+	rd := d.open(r)
+	var done int64
+	var out *os.File
+	for done < r.size || out == nil {
+		if c.stop() {
+			if out != nil {
+				out.Close()
+				os.Remove(lp(to))
+			}
+			return errCancelled
+		}
+		n, bad := rd.ReadAt(c.buf[:min(int64(len(c.buf)), r.size-done)], done)
+		if n == 0 && done == 0 && r.size > 0 {
+			if bad == nil || bad == io.EOF {
+				bad = io.ErrUnexpectedEOF
+			}
+			c.fail(r.name, bad)
+			return nil
+		}
+		if out == nil {
+			var err error
+			if out, err = os.Create(lp(to)); err != nil {
+				return err
+			}
+		}
+		if _, err := out.Write(c.buf[:n]); err != nil {
+			out.Close()
+			return err
+		}
+		done += int64(n)
+		c.bytes += int64(n)
+		c.show(fmt.Sprintf("%d Dateien · %s · %s", c.files+1, human(c.bytes), r.name))
+		if bad != nil || n == 0 {
+			break
+		}
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	if done < r.size {
+		c.short++
+	}
+	if !r.mtime.IsZero() {
+		os.Chtimes(lp(to), r.mtime, r.mtime)
+	}
+	c.files++
+	return nil
+}
+
+func (c *discCopy) notes() (msg string) {
+	if c.skipped > 0 {
+		msg += fmt.Sprintf("\n%d gleich große Dateien waren schon da und wurden übersprungen.", c.skipped)
+	}
+	if c.links > 0 {
+		msg += fmt.Sprintf("\n%d Verknüpfungen wurden ausgelassen, sie zeigen nur auf andere Dateien.", c.links)
+	}
+	if c.short > 0 {
+		msg += fmt.Sprintf("\n\n⚠ %d Dateien sind unvollständig: Das Image ist beschädigt oder abgeschnitten.", c.short)
+	}
+	if c.lost > 0 {
+		msg += fmt.Sprintf("\n\n⚠ %d Dateien oder Ordner ließen sich nicht lesen:\n%s", c.lost, strings.Join(c.failed, "\n"))
+		if c.lost > len(c.failed) {
+			msg += "\n…"
+		}
+	}
+	return msg
 }

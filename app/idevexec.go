@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -68,8 +70,16 @@ func idevDevices() []driveInfo {
 	return d
 }
 
+// idevWanted: Steckt überhaupt etwas von Apple am USB? nil = nicht bekannt.
+func idevWanted(nodes []usbNode) bool {
+	return len(nodes) == 0 || slices.ContainsFunc(nodes, func(n usbNode) bool { return strings.Contains(strings.ToUpper(n.id), "VID_05AC") })
+}
+
 func idevEnumerate() {
-	out, err := idevRun("idevice_id", "-l")
+	out, err := "", errors.New("kein Gerät von Apple")
+	if idevWanted(adbNodes()) { // sonst bei jeder Runde ein Programm starten?
+		out, err = idevRun("idevice_id", "-l")
+	}
 	var devs []driveInfo
 	if err == nil {
 		for _, line := range strings.Split(out, "\n") {

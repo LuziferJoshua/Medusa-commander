@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/gob"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -150,7 +151,7 @@ func idxEntries(files []idxFile, root, id, prefix string) (out []entry) {
 // Netzlaufwerke (sie können hängen). CDs nur auf Wunsch, sonst laufen sie ständig.
 func indexDrivesNow() []driveInfo {
 	var out []driveInfo
-	for _, d := range listDrives() {
+	for _, d := range quietDrives() {
 		if (d.kind == "Fest" || d.kind == "Wechsel" || d.kind == ramDisk || d.kind == "Netz") && filepath.VolumeName(d.root) != "" || lxIs(d.root) && d.free+d.total > 0 && lxReadable(d.root) {
 			out = append(out, d)
 		}
@@ -228,12 +229,26 @@ func (a *app) startIndexer() {
 	}()
 }
 
+var idxMedias sync.Map // Laufwerk → „HDD“, „SSD“ …
+
+// idxMedia: Was für eine Platte das ist, ändert sich nicht. Jede Minute nach ihrem
+// Zustand zu fragen, würde sie wecken.
+func idxMedia(d driveInfo) string {
+	key := fmt.Sprint(d.root, "|", d.label, "|", d.total)
+	if m, ok := idxMedias.Load(key); ok {
+		return m.(string)
+	}
+	m := inspectDisk(d.root).media()
+	idxMedias.Store(key, m)
+	return m
+}
+
 // idxOld: Muss das Laufwerk neu durchsucht werden? Was Medusa selbst ändert, ist
 // nachgetragen, es geht nur um andere Programme. Eine mechanische Platte wird
 // dafür seltener bewegt.
 func idxOld(d driveInfo, at time.Time, ssd, hdd time.Duration) bool {
 	age := time.Since(at)
-	return age > ssd && (age > hdd || d.kind != "Netz" && inspectDisk(d.root).media() != "HDD")
+	return age > ssd && (age > hdd || d.kind != "Netz" && idxMedia(d) != "HDD")
 }
 
 func idxEntry(root, full string, de fs.DirEntry) (f idxFile, ok bool) {

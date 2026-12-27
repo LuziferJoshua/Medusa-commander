@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -170,8 +171,23 @@ func (h lxRaw) ReadAt(p []byte, off int64) (int, error) {
 	return int(n), err
 }
 
-// lxList zählt die Platten auf. Die Abfragen kommen aus dem Treiber und wecken keine
-// schlafende Platte.
+// lxDevices: welche Platten angeschlossen sind. Das steht in der Namensliste von Windows,
+// keine Platte merkt etwas davon. Nach jedem Anstecken heißt das Gerät dahinter anders.
+func lxDevices() string {
+	var b strings.Builder
+	var to [512]uint16
+	for i := range 32 {
+		p, _ := windows.UTF16PtrFromString(fmt.Sprintf("PhysicalDrive%d", i))
+		if n, err := windows.QueryDosDevice(p, &to[0], uint32(len(to))); err == nil && n > 0 {
+			fmt.Fprintf(&b, "%d=%s;", i, windows.UTF16ToString(to[:]))
+		}
+	}
+	b.WriteString(".")
+	return b.String()
+}
+
+// lxList zählt die Platten auf und fragt jede nach Größe und Aufteilung. Das kann eine
+// schlafende Platte wecken, darum nie im Takt aufrufen (lxLook).
 func lxList() (out []lxDisk) {
 	for i := range 32 {
 		h, err := windows.CreateFile(lxPath(i), 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0)

@@ -136,6 +136,7 @@ func isNameErr(err error) bool {
 	return errors.Is(err, errExtLong) || errors.Is(err, syscall.ENAMETOOLONG)
 }
 func isDiskFull(err error) bool { return errors.Is(err, errExtFull) || errors.Is(err, syscall.ENOSPC) }
+func quietDrives() []driveInfo  { return listDrives() }
 func listDrives() []driveInfo {
 	f, t := freeSpace("/")
 	out := []driveInfo{{root: "/", label: "root", kind: "Fest", free: f, total: t}}
@@ -145,7 +146,7 @@ func listDrives() []driveInfo {
 		}
 	}
 	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // MTP (hier nur Tests) und ADB
-	out = append(out, lxDrives()...)                              // Linux-Partitionen
+	out = append(out, lxDrives(false)...)                         // Linux-Partitionen
 	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice
 	return out
 }

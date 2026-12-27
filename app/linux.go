@@ -50,13 +50,17 @@ type lxPart struct {
 }
 
 var lx struct {
-	mu    sync.Mutex // nur kurz halten
-	parts []*lxPart
-	at    time.Time
-	busy  sync.Mutex // während die Platten gelesen werden
-	sigs  map[int]string
-	found map[int][]*lxPart
+	mu      sync.Mutex // nur kurz halten
+	parts   []*lxPart
+	at      time.Time
+	plugged string     // lxPlugged beim letzten Nachfragen
+	since   time.Time  // seitdem unverändert
+	busy    sync.Mutex // während die Platten gelesen werden
+	sigs    map[int]string
+	found   map[int][]*lxPart
 }
+
+var lxPlugged = lxDevices // im Test ersetzt
 
 var lxDisks = lxList // im Test: Image-Dateien statt Platten
 
@@ -80,17 +84,28 @@ func lxIsRoot(path string) bool {
 
 // lxParts: die gefundenen Partitionen. Neue Platten werden nebenher gelesen, damit eine
 // langsame oder kranke Platte nichts aufhält.
-func lxParts() []*lxPart {
+func lxParts() []*lxPart { return lxLook(true) }
+
+// lxLook: quiet = nur dann bei den Platten nachfragen, wenn sich an den angeschlossenen
+// Geräten etwas geändert hat. Schon die Frage nach der Aufteilung kann eine schlafende
+// Platte wecken.
+func lxLook(quiet bool) []*lxPart {
 	lx.mu.Lock()
 	defer lx.mu.Unlock()
 	if time.Since(lx.at) > 2*time.Second {
 		lx.at = time.Now()
-		go func() {
-			if lx.busy.TryLock() {
-				lxScan(lxDisks())
-				lx.busy.Unlock()
-			}
-		}()
+		now := lxPlugged()
+		if now != lx.plugged {
+			lx.plugged, lx.since = now, time.Now()
+		}
+		if !quiet || now == "" || time.Since(lx.since) < plugReady {
+			go func() {
+				if lx.busy.TryLock() {
+					lxScan(lxDisks())
+					lx.busy.Unlock()
+				}
+			}()
+		}
 	}
 	return slices.Clone(lx.parts)
 }
@@ -291,8 +306,8 @@ func lxOther(r io.ReaderAt) (kind, why string, off int64) {
 }
 
 // lxDrives: die Partitionen für die Laufwerksliste.
-func lxDrives() (out []driveInfo) {
-	for _, p := range lxParts() {
+func lxDrives(quiet bool) (out []driveInfo) {
+	for _, p := range lxLook(quiet) {
 		d := driveInfo{root: p.root(), label: p.label, kind: "Linux " + p.kind, total: p.size}
 		if d.label == "" {
 			d.label = fmt.Sprintf("Platte %d, Teil %d", p.disk.number, p.no)
@@ -831,7 +846,7 @@ func (a *app) readOnly(path string) bool {
 	case lxIs(path) && !isDisc(path):
 		return !a.lxUnlock(path)
 	case discView(path):
-		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
+		a.message("Image", "Ein Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
 	default:
 		return false
 	}
