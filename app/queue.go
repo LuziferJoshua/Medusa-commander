@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -263,46 +264,81 @@ func (a *app) queueView() {
 	sel := 0
 	defer a.wake(250 * time.Millisecond)()
 	for {
-		a.jobsMu.Lock()
-		jobs := append([]*task(nil), a.jobs...)
-		a.jobsMu.Unlock()
+		jobs := a.openTasks()
 		if len(jobs) == 0 {
 			return
 		}
 		sel = clamp(sel, 0, len(jobs)-1)
-		items := make([]string, len(jobs))
-		for i, t := range jobs {
-			state := "wartet"
-			if t.j != nil {
-				p := 0.0
-				if t.plan.bytes > 0 {
-					p = float64(t.j.done.Load()) / float64(t.plan.bytes) * 100
-				}
-				state = fmt.Sprintf("%5.1f%%  %s/s", p, human(int64(t.avg.rate())))
-				if why := t.j.why(time.Now()); why != "" {
-					state = fmt.Sprintf("%5.1f%%  %s", p, why)
-				}
-			}
-			items[i] = fmt.Sprintf(" %-9s %-28s %s", t.verb, t.label, state)
-		}
-		n := a.list("Warteschlange ("+fmt.Sprint(len(jobs))+")", "Enter = ansehen   Entf = abbrechen/entfernen   Esc = zurück", items, sel,
+		n := a.listLive("Warteschlange ("+fmt.Sprint(len(jobs))+")", "Enter = ansehen   Entf = abbrechen/entfernen   Esc = zurück", a.taskLines(jobs), sel,
 			func(k *tcl.EventKey, s int) bool {
 				if k.Key() == tcl.KeyDelete && s < len(jobs) {
 					a.removeTask(jobs[s])
 					return true
 				}
 				return false
+			}, func() ([]string, bool) {
+				if !slices.Equal(jobs, a.openTasks()) { // ein Auftrag ist fertig oder neu
+					return nil, false
+				}
+				return a.taskLines(jobs), true
 			})
+		if n == -2 {
+			continue
+		}
 		if n < 0 {
 			return
 		}
-		if n < len(jobs) && jobs[n].j != nil {
-			a.watch(jobs[n].j, jobs[n].verb)
-		} else if n < len(jobs) {
+		if j := a.jobOf(jobs[n]); j != nil {
+			a.watch(j, jobs[n].verb)
+		} else {
 			a.message("Warteschlange", "Dieser Auftrag wartet noch. Er startet, sobald der laufende fertig ist.")
 		}
 		sel = n
 	}
+}
+
+// openTasks: alle Aufträge, die noch laufen oder warten. Ist die Kopie eines
+// Auftrags schon durch, zählt er nicht mehr, auch wenn der Bericht noch entsteht.
+func (a *app) openTasks() []*task {
+	a.jobsMu.Lock()
+	defer a.jobsMu.Unlock()
+	var out []*task
+	for _, t := range a.jobs {
+		if t.j != nil {
+			select {
+			case <-t.j.finished:
+				continue
+			default:
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func (a *app) jobOf(t *task) *job {
+	a.jobsMu.Lock()
+	defer a.jobsMu.Unlock()
+	return t.j
+}
+
+func (a *app) taskLines(jobs []*task) []string {
+	items := make([]string, len(jobs))
+	for i, t := range jobs {
+		state := "wartet"
+		if j := a.jobOf(t); j != nil {
+			p := 0.0
+			if t.plan.bytes > 0 {
+				p = float64(j.done.Load()) / float64(t.plan.bytes) * 100
+			}
+			state = fmt.Sprintf("%5.1f%%  %s/s", p, human(int64(t.avg.rate())))
+			if why := j.why(time.Now()); why != "" {
+				state = fmt.Sprintf("%5.1f%%  %s", p, why)
+			}
+		}
+		items[i] = fmt.Sprintf(" %-9s %-28s %s", t.verb, t.label, state)
+	}
+	return items
 }
 
 func (a *app) removeTask(t *task) {

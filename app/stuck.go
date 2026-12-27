@@ -19,7 +19,7 @@ type lastMove struct {
 // moveTick gehört in den Takt der Warteschlange.
 func (j *job) moveTick(now time.Time) {
 	r, w := j.rd.read(), j.wr.read()
-	sum := r.bytes + r.ops + w.bytes + w.ops + j.filesOK.Load()
+	sum := r.bytes + r.ops + w.bytes + w.ops + j.filesOK.Load() + j.dirAt.Load()
 	j.mu.Lock()
 	m := &j.move
 	if m.at.IsZero() || sum != m.sum || j.paused || j.resting {
@@ -47,6 +47,12 @@ func (j *job) why(now time.Time) string {
 		return "Platte eingebrochen, wartet auf den letzten Block"
 	case j.resting:
 		return fmt.Sprintf("Platte erholt sich, weiter in %d s", max(int(j.restEnd.Sub(now).Seconds())+1, 1))
+	}
+	switch n := len(j.plan.dirs); j.dirStep.Load() {
+	case 1:
+		return fmt.Sprintf("legt Ordner an, %d von %d", j.dirAt.Load(), n)
+	case 2:
+		return fmt.Sprintf("gleich fertig, setzt noch das Datum der Ordner, %d von %d", j.dirAt.Load(), n)
 	}
 	if j.move.at.IsZero() || now.Sub(j.move.at) < stillFor {
 		return ""

@@ -569,6 +569,12 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 
 // list: Auswahlfenster. key bekommt nicht behandelte Tasten; true beendet.
 func (a *app) list(title, hint string, items []string, sel int, key func(*tcl.EventKey, int) bool) int {
+	return a.listLive(title, hint, items, sel, key, nil)
+}
+
+// listLive holt die Zeilen vor jedem Zeichnen neu. Liefert fresh false, passt die
+// Liste nicht mehr, und es kommt -2 zurück.
+func (a *app) listLive(title, hint string, items []string, sel int, key func(*tcl.EventKey, int) bool, fresh func() ([]string, bool)) int {
 	top := 0
 	prevBtn := tcl.Button1 | tcl.ButtonSecondary // öffnender Klick zählt nicht
 	w := runewidth.StringWidth(hint)
@@ -576,6 +582,16 @@ func (a *app) list(title, hint string, items []string, sel int, key func(*tcl.Ev
 		w = max(w, runewidth.StringWidth(i))
 	}
 	for {
+		if fresh != nil {
+			now, ok := fresh()
+			if !ok {
+				return -2
+			}
+			items = now
+			for _, i := range items {
+				w = max(w, runewidth.StringWidth(i))
+			}
+		}
 		a.draw()
 		rows := max(min(len(items), a.h-6), 1)
 		top = clamp(top, sel-rows+1, max(sel, 0))

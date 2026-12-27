@@ -38,6 +38,9 @@ func TestWhy(t *testing.T) {
 	j.wr.end(0)
 	s.phase.Store("prüfe")
 	see("prüft film.mkv", now.Add(100*time.Second))
+	j.dirStep.Store(2)
+	see("gleich fertig", now)
+	j.dirStep.Store(0)
 	j.resting, j.restEnd = true, now.Add(30*time.Second)
 	see("weiter in 31 s", now)
 	j.resting, j.paused = false, true

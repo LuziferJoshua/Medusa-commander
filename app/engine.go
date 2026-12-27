@@ -99,7 +99,9 @@ type job struct {
 	cancelled atomic.Bool
 	finished  chan struct{}
 	eta       jobEta
-	move      lastMove // mu
+	move      lastMove     // mu
+	dirStep   atomic.Int32 // 1 = legt Ordner an, 2 = setzt am Ende ihr Datum
+	dirAt     atomic.Int64 // der wievielte
 
 	stall                               atomic.Bool // Workers sollen die laufende Datei abbrechen
 	stalling                            bool        // gerade ein Hänger-Neustart (mu)
@@ -223,7 +225,9 @@ func (j *job) run() {
 		j.plan.topDown()
 	}
 	if j.opt.DirsFirst {
-		for _, d := range j.plan.dirs {
+		j.dirStep.Store(1)
+		for i, d := range j.plan.dirs {
+			j.dirAt.Store(int64(i + 1))
 			if j.cancelled.Load() {
 				break
 			}
@@ -231,6 +235,7 @@ func (j *job) run() {
 				j.fail(d.dst, err)
 			}
 		}
+		j.dirStep.Store(0)
 		j.event("Verzeichnisstruktur angelegt: %d Ordner", len(j.plan.dirs))
 	}
 	stop := make(chan struct{})
@@ -673,12 +678,14 @@ func (j *job) checksum(path string, size int64, direct bool, s *slot, b *[]byte)
 }
 
 func (j *job) finishDirs() {
+	j.dirStep.Store(2)
 	for _, d := range j.plan.dirs {
 		if err := j.ensureDir(d.dst); err != nil {
 			j.fail(d.dst, err)
 		}
 	}
 	for i := len(j.plan.dirs) - 1; i >= 0; i-- { // innere zuerst
+		j.dirAt.Store(int64(len(j.plan.dirs) - i))
 		d := j.plan.dirs[i]
 		if d.root {
 			continue
