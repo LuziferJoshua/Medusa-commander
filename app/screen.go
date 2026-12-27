@@ -511,6 +511,9 @@ func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, not
 					return v, ok
 				}
 			default:
+				if a.psi && ev.Key() == tcl.KeyCtrlP { // das Zeichen fehlt auf der Tastatur
+					ev = tcl.NewEventKey(tcl.KeyRune, 'Ψ', 0)
+				}
 				e.key(ev)
 			}
 		case *tcl.EventMouse:

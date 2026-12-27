@@ -208,6 +208,8 @@ P("Medusa arbeitet nah an der Hardware: mit direktem Zugriff auf Datenträger, B
 U("Lege vor großen Verschiebe-, Lösch- und Sortiervorgängen eine Sicherung an.", "Probiere Neues zuerst mit unwichtigen Dateien.", "Ziehe eine Platte erst ab, wenn Medusa fertig ist."),
 h2("Was noch Beta ist"),
 U("Schreiben auf Linux-Partitionen", "Platten aus einem NAS und die Suche nach verlorenen Bereichen", "Das Retten von sehr stark beschädigten Platten"),
+h2("Die Testzeit"),
+P("Diese Version ist zunächst auf 365 Tage ab dem ersten Start beschränkt. Danach muss sie vom Vertreiber freigeschaltet werden: Medusa fragt beim Start einmal nach einem Passwort. Deine Dateien sind davon nicht betroffen, und eine laufende Kopie wird nie unterbrochen.", "Den Beginn merkt sich Medusa in %AppData%\\MedusaCommander\\frist.json und in der Registry unter HKEY_CURRENT_USER\\Software\\MedusaCommander. Fehlt eine der beiden Stellen oder passen sie nicht zusammen, ist Medusa sofort gesperrt, und nur der Entwickler kann sie wieder öffnen. Beim Aufräumen also bitte nicht löschen."),
 h2("Einen Fehler melden"),
 P("Auf der GitHub-Seite des Projekts unter „Issues“. Hilfreich sind: der Stand oben links, die Windows-Version, das Gerät, was du zuletzt gemacht hast und ein Bildschirmfoto. Die Protokolle liegen in %AppData%\\MedusaCommander. Sieh sie vorher durch, sie können Datei- und Gerätenamen enthalten."),
 f'<p style="text-align:center;margin-top:14mm;font:700 15pt \'DejaVu Serif\',serif;color:#8a6a12">{SIG}</p>']

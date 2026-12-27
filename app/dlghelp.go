@@ -128,27 +128,30 @@ func btnHelp(title, name string) string {
 
 // inputHelps: Anfang der Beschriftung eines Eingabefelds.
 var inputHelps = map[string]string{
-	"Neuer Name":               "Der Name darf keines dieser Zeichen enthalten: \\ / : * ? \" < > |\n⚠ Die Endung (zum Beispiel .jpg) stehen lassen. Ohne sie weiß Windows nicht, womit die Datei geöffnet wird.",
-	"Name des neuen Ordners":   "Der Ordner entsteht in der aktiven Spalte.",
-	"Name oder Muster":         "* steht für beliebig viele Zeichen, ? für eines. Ohne * wird überall im Namen gesucht.",
-	"Dateiname":                "Name der neuen Textdatei mit Endung, zum Beispiel notiz.txt.",
-	"Muster":                   "* steht für alles. Beispiel: *.jpg wählt alle JPG-Bilder.",
-	"z. B. 100 MB":             "Zahl mit Einheit: K, MB oder GB. Leer lassen heißt, die Größe ist egal.",
-	"TT.MM.JJJJ":               "Zum Beispiel 24.12.2026. Leer lassen heißt, das Datum ist egal.",
-	"Größe des Kopierauftrags": "So viel willst du kopieren. Medusa rechnet daraus die Dauer aus.",
-	"Endungen mit Komma":       "Nur Dateien mit diesen Endungen vergleichen, zum Beispiel psd,ai,indd.",
-	"Einsortieren nach":        "Vollständiger Pfad, zum Beispiel F:\\Sortiert. Fehlt der Ordner, legt Medusa ihn an.",
-	"Bausteine in {}":          "{art} {jahr} {quartal} {monat} {woche} {tag}, bei Musik {kuenstler} {album} {genre} {mjahr}. Beispiel: {jahr}/{art}",
-	"IP-Adresse":               "Zum Beispiel 192.168.1.20 oder der Name, den der andere Computer in den Windows-Einstellungen trägt.",
-	"Benutzername":             "Der Name, mit dem du dich an dem anderen Computer anmeldest. Bei einem Microsoft-Konto die E-Mail-Adresse.",
-	"Kennwort":                 "Medusa legt das Kennwort nur im geschützten Windows-Speicher für Anmeldungen ab, nie in einer eigenen Datei.\n⚠ Eine PIN genügt nicht, es muss das richtige Kennwort sein.",
-	"Alles sichern":            "Ordner auf dem PC, in den alles vom Gerät kommt. Medusa legt darin die Ordner des Geräts an.",
-	"Komplett-Backup":          "Ordner auf dem PC für das Backup des iPhones oder iPads.",
-	"Gemeinsamer Name":         "Steht hier „Urlaub“, heißen die Dateien danach Urlaub1, Urlaub2 und so weiter. Leer lassen behält die Namen und hängt nur die Nummer an.",
-	"Zielordner":               "Ordner auf dem PC. Fehlt er, legt Medusa ihn an.",
+	"Passwort vom Vertreiber:":   "Das Passwort bekommst du von dem, der dir Medusa gegeben hat. Es wird nur einmal gebraucht. Esc beendet Medusa.",
+	"Master-Developer-Passwort:": "Nach zehn falschen Eingaben hilft nur noch dieses Passwort. Frag den Entwickler. Esc beendet Medusa.",
+	"Neuer Name":                 "Der Name darf keines dieser Zeichen enthalten: \\ / : * ? \" < > |\n⚠ Die Endung (zum Beispiel .jpg) stehen lassen. Ohne sie weiß Windows nicht, womit die Datei geöffnet wird.",
+	"Name des neuen Ordners":     "Der Ordner entsteht in der aktiven Spalte.",
+	"Name oder Muster":           "* steht für beliebig viele Zeichen, ? für eines. Ohne * wird überall im Namen gesucht.",
+	"Dateiname":                  "Name der neuen Textdatei mit Endung, zum Beispiel notiz.txt.",
+	"Muster":                     "* steht für alles. Beispiel: *.jpg wählt alle JPG-Bilder.",
+	"z. B. 100 MB":               "Zahl mit Einheit: K, MB oder GB. Leer lassen heißt, die Größe ist egal.",
+	"TT.MM.JJJJ":                 "Zum Beispiel 24.12.2026. Leer lassen heißt, das Datum ist egal.",
+	"Größe des Kopierauftrags":   "So viel willst du kopieren. Medusa rechnet daraus die Dauer aus.",
+	"Endungen mit Komma":         "Nur Dateien mit diesen Endungen vergleichen, zum Beispiel psd,ai,indd.",
+	"Einsortieren nach":          "Vollständiger Pfad, zum Beispiel F:\\Sortiert. Fehlt der Ordner, legt Medusa ihn an.",
+	"Bausteine in {}":            "{art} {jahr} {quartal} {monat} {woche} {tag}, bei Musik {kuenstler} {album} {genre} {mjahr}. Beispiel: {jahr}/{art}",
+	"IP-Adresse":                 "Zum Beispiel 192.168.1.20 oder der Name, den der andere Computer in den Windows-Einstellungen trägt.",
+	"Benutzername":               "Der Name, mit dem du dich an dem anderen Computer anmeldest. Bei einem Microsoft-Konto die E-Mail-Adresse.",
+	"Kennwort":                   "Medusa legt das Kennwort nur im geschützten Windows-Speicher für Anmeldungen ab, nie in einer eigenen Datei.\n⚠ Eine PIN genügt nicht, es muss das richtige Kennwort sein.",
+	"Alles sichern":              "Ordner auf dem PC, in den alles vom Gerät kommt. Medusa legt darin die Ordner des Geräts an.",
+	"Komplett-Backup":            "Ordner auf dem PC für das Backup des iPhones oder iPads.",
+	"Gemeinsamer Name":           "Steht hier „Urlaub“, heißen die Dateien danach Urlaub1, Urlaub2 und so weiter. Leer lassen behält die Namen und hängt nur die Nummer an.",
+	"Zielordner":                 "Ordner auf dem PC. Fehlt er, legt Medusa ihn an.",
 }
 
 func inputHelp(label string) string {
+	label = strings.TrimSpace(label)
 	for k, h := range inputHelps {
 		if strings.HasPrefix(label, k) {
 			return h

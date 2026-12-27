@@ -62,6 +62,7 @@ type app struct {
 	kbTimer         *time.Timer
 	regions         []region     // Hilfetext-Flaechen der aktuellen Ausgabe
 	keepOut         rect         // offenes Menü: Die Erklärung kommt daneben, nicht darüber
+	psi             bool         // Strg+P schreibt im Eingabefeld ein Ψ
 	check           *choiceCheck // Häkchen für das nächste Fenster (choose)
 	tipShown        bool         // ob gerade eine Blase/Vorschau sichtbar ist
 	hov1, hov2      *time.Timer
@@ -239,6 +240,13 @@ func Run(s tcl.Screen) {
 	soundOff.Store(a.cfg.NoVideoSound)
 	toneMute.Store(a.cfg.NoDoneSound)
 	go vlcExe() // VLC in den Programmverzeichnissen suchen
+	s.SetStyle(tcl.StyleDefault.Background(colBlack).Foreground(colText))
+	s.EnableMouse(tcl.MouseButtonEvents | tcl.MouseMotionEvents)
+	a.resize(nil)
+	CrashStep("Frist")
+	if !a.fristGate() {
+		return
+	}
 	CrashStep("Index")
 	a.startIndexer() // Laufwerke im Hintergrund vorab durchsuchen (abschaltbar)
 	go a.watchDeviceRefresh()
@@ -257,9 +265,6 @@ func Run(s tcl.Screen) {
 		a.mouseAt = time.Unix(0, 0)
 		a.fakeHover = true
 	}
-	s.SetStyle(tcl.StyleDefault.Background(colBlack).Foreground(colText))
-	s.EnableMouse(tcl.MouseButtonEvents | tcl.MouseMotionEvents)
-	a.resize(nil)
 	CrashStep("Ordner öffnen")
 	driveSeen.onLate(a.queueDevRefresh)
 	lx.mu.Lock()

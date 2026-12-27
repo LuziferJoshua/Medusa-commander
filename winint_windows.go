@@ -693,14 +693,22 @@ func maybeRunSetupCLI() bool {
 	return false
 }
 
-// purgeConfigData löscht die Einstellungsdaten (für den Uninstaller).
+// purgeConfigData löscht die Einstellungsdaten (für den Uninstaller), nicht den Merker
+// für die Laufzeit.
 func purgeConfigData() {
 	app.PurgeLogins() // gespeicherte Netzwerk-Anmeldungen
 	d, err := os.UserConfigDir()
 	if err != nil {
 		return
 	}
-	os.RemoveAll(filepath.Join(d, "MedusaCommander"))
+	d = filepath.Join(d, "MedusaCommander")
+	l, _ := os.ReadDir(d)
+	for _, e := range l {
+		if e.Name() != app.FristFile { // sein Gegenstück in der Registry bleibt auch: Sonst wäre eine Neuinstallation gesperrt
+			os.RemoveAll(filepath.Join(d, e.Name()))
+		}
+	}
+	os.Remove(d) // nur, wenn nichts mehr darin liegt
 }
 
 // winSingleInstance sorgt dafür, dass nur EINE Medusa läuft: Startet man eine
