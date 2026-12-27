@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -149,4 +151,41 @@ func TestPdhRead(t *testing.T) {
 	}
 	pdhRead(buf[:4], base, 99) // unsinnige Anzahl: kein Absturz
 	pdhRead(buf, base+1<<40, 5)
+}
+
+func TestAIFresh(t *testing.T) {
+	old := map[uint32]bool{3: true}
+	for _, c := range []struct {
+		l    []procInfo
+		want bool
+	}{
+		{[]procInfo{{3, 2, "ollama.exe"}, {9, 1, "notepad.exe"}}, false},
+		{[]procInfo{{3, 2, "ollama.exe"}, {5, 3, "Ollama.exe"}}, true},
+		{[]procInfo{{3, 2, "ollama.exe"}, {6, 3, "llama-server.exe"}}, true},
+		{[]procInfo{{8, 2, "ollama app.exe"}}, false},
+		{nil, false},
+	} {
+		if g := aiFresh(old, c.l); g != c.want {
+			t.Error(c.l, g)
+		}
+	}
+	// Ein Start mitten in der Pause wird gleich gemeldet
+	f := filepath.Join(t.TempDir(), "ai")
+	t.Setenv("MEDUSA_FAKEAI", f)
+	os.WriteFile(f, []byte("3 2 ollama.exe\n"), 0o644)
+	last, ok := procList()
+	if !ok {
+		t.Fatal("keine Liste")
+	}
+	if aiPause(last) != nil {
+		t.Error("ohne Anlass")
+	}
+	time.AfterFunc(50*time.Millisecond, func() {
+		os.WriteFile(f+"2", []byte("3 2 ollama.exe\n5 3 ollama.exe\n"), 0o644)
+		os.Rename(f+"2", f)
+	})
+	t0 := time.Now()
+	if l := aiPause(last); len(l) != 2 || time.Since(t0) > 350*time.Millisecond {
+		t.Error(l, time.Since(t0))
+	}
 }

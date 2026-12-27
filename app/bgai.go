@@ -23,12 +23,13 @@ import (
 
 const (
 	aiEvery = 500 * time.Millisecond
-	aiGone  = 10 * time.Second // so lange nichts mehr zu sehen: Animation läuft wieder
-	aiHint  = 20 * time.Second // so lange gilt ein Anzeichen, dann muss ein Modell da sein
-	aiBig   = 2 << 30          // ab so viel Arbeitsspeicher ist ein Modell geladen
-	aiGPU   = 600 << 20        // ab so viel Grafikspeicher ebenso
-	aiJump  = 1 << 30          // so viel Grafikspeicher auf einmal nimmt sonst nur ein Spiel
-	aiCPU   = 0.25             // so viel eines Kerns: Ollama tut etwas
+	aiQuick = 100 * time.Millisecond // so oft dazwischen: Ist ein neuer Aufruf von Ollama da?
+	aiGone  = 10 * time.Second       // so lange nichts mehr zu sehen: Animation läuft wieder
+	aiHint  = 20 * time.Second       // so lange gilt ein Anzeichen, dann muss ein Modell da sein
+	aiBig   = 2 << 30                // ab so viel Arbeitsspeicher ist ein Modell geladen
+	aiGPU   = 600 << 20              // ab so viel Grafikspeicher ebenso
+	aiJump  = 1 << 30                // so viel Grafikspeicher auf einmal nimmt sonst nur ein Spiel
+	aiCPU   = 0.25                   // so viel eines Kerns: Ollama tut etwas
 )
 
 type procInfo struct {
@@ -181,22 +182,60 @@ func BgNotice() string {
 	return name + ": Grafik deaktiviert, Speicher für LLM freigegeben\n" + name + ": Grafik aus, Speicher für LLM frei\nGrafik aus, Speicher für LLM frei\nLLM: Grafik aus"
 }
 
+// aiFresh: Ist seit der Liste old ein Prozess von Ollama oder ein Hilfsprozess fürs
+// Laden dazugekommen? Ollama misst den freien Grafikspeicher gleich nach dem Start,
+// da zählt jede Zehntelsekunde.
+func aiFresh(old map[uint32]bool, l []procInfo) bool {
+	return slices.ContainsFunc(l, func(p procInfo) bool { return !old[p.pid] && aiName(p.name) })
+}
+
+func aiName(name string) bool {
+	n := strings.ToLower(name)
+	return n == "ollama.exe" || slices.ContainsFunc(aiRunners, func(r struct{ start, title string }) bool { return strings.HasPrefix(n, r.start) })
+}
+
+// aiPause wartet bis zur nächsten vollen Messung. Startet vorher eine KI, kommt gleich
+// die neue Liste zurück, sonst nil.
+func aiPause(last []procInfo) []procInfo {
+	old := map[uint32]bool{}
+	for _, p := range last {
+		if aiName(p.name) {
+			old[p.pid] = true
+		}
+	}
+	rest := aiQuick
+	for end := time.Now().Add(aiEvery); time.Now().Add(rest).Before(end); {
+		time.Sleep(rest)
+		t := time.Now()
+		if l, ok := procList(); ok && aiFresh(old, l) {
+			return l
+		}
+		rest = max(aiQuick, 50*time.Since(t)) // auf langsamen PCs seltener
+	}
+	time.Sleep(aiQuick)
+	return nil
+}
+
 func watchBgAI() {
 	var w aiWatch
 	was := aiNow{}
 	gpuNext, gpuOff := time.Time{}, false
-	for ; ; time.Sleep(aiEvery) {
+	var l []procInfo
+	for {
+		early := aiPause(l)
 		if bgAIOff.Load() {
 			w, was = aiWatch{}, aiNow{}
 			bgAI.Store(nil)
 			continue
 		}
-		l, ok := procList()
-		if !ok {
-			continue
+		ok := early != nil
+		if l = early; !ok {
+			if l, ok = procList(); !ok {
+				continue
+			}
 		}
 		see := aiSee{mem: procMem, cpu: procCPU}
-		if t := time.Now(); !gpuOff && t.After(gpuNext) {
+		if t := time.Now(); early == nil && !gpuOff && t.After(gpuNext) { // die Messung dauert, bei einem Start erst reagieren
 			if see.gpu, see.far, ok = procGPU(); !ok {
 				gpuOff = true // kennt dieses Windows nicht
 				devLog("Hintergrund: Grafikspeicher je Programm lässt sich hier nicht messen")
