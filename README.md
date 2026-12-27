@@ -50,6 +50,7 @@ Viele große Festplatten, vor allem SMR-Modelle, schreiben nur so lange schnell,
 
 ## 2. Große Datenmengen von Mobilgeräten
 
+- **Vollständiges Backup ohne die klassischen Windows-Abbrüche:** Medusa sichert alle lesbaren Dateien aus internem Speicher und SD-Karte. Eine Problemdatei beendet nicht die ganze Kopie: Medusa versucht es erneut, macht mit der nächsten weiter und schreibt am Ende eine Liste der Problemdateien. Nach einer Unterbrechung geht es dort weiter, wo es aufgehört hat. Geschützte App-Daten gibt Android nicht heraus, sie sind nicht dabei.
 - **Zwei Wege:** USB-Debugging (ADB) für volles Tempo oder die normale Dateiübertragung (MTP), wenn das Handy nichts anderes zulässt.
 - **Stabil bei Problemen:** Bricht das Tempo ein oder bleibt das Handy hängen, startet Medusa die USB-Verbindung neu und macht weiter (abschaltbar).
 - **Vorher messen:** Medusa testet, wie viele Dateien gleichzeitig dein Handy verträgt, getrennt für internen Speicher und SD-Karte.
