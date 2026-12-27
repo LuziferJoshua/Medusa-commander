@@ -58,7 +58,7 @@ func (d *destDir) load() {
 		}
 	}
 	d.lister.lists++
-	l, err := os.ReadDir(lp(d.path))
+	l, err := rdDir(d.path)
 	if d.gone = os.IsNotExist(err); err != nil {
 		d.bad = !d.gone
 		return

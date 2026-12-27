@@ -31,7 +31,8 @@ func lp(p string) string {
 }
 
 type ioFile struct {
-	lx     *lxFile // Quelle auf einer Linux-Partition
+	lx     *lxFile  // Quelle auf einer Linux-Partition
+	out    *extFile // Ziel auf einer Linux-Partition
 	h      windows.Handle
 	direct bool
 	closed bool
@@ -73,6 +74,13 @@ func openRead(path string, direct bool) (*ioFile, error) {
 }
 
 func openWrite(path string, size int64, direct bool) (*ioFile, error) {
+	if lxIs(path) {
+		f, err := lxCreate(path, size)
+		if err != nil {
+			return nil, err
+		}
+		return &ioFile{out: f}, nil
+	}
 	f, err := open(path, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ, windows.CREATE_ALWAYS, direct)
 	if err != nil {
 		return nil, err
@@ -124,6 +132,9 @@ func (f *ioFile) seek(off int64) error {
 }
 
 func (f *ioFile) write(b []byte) error {
+	if f.out != nil {
+		return f.out.write(b)
+	}
 	for len(b) > 0 {
 		var k uint32
 		if err := windows.WriteFile(f.h, b, &k, nil); err != nil {
@@ -138,6 +149,16 @@ func (f *ioFile) write(b []byte) error {
 }
 
 func (f *ioFile) finish(size int64, src *ioFile) error {
+	if f.out != nil {
+		if src.lx != nil {
+			return f.out.finish(size, src.lx.in.mtime, src.lx.in.birth)
+		}
+		var c, a, w windows.Filetime
+		if err := windows.GetFileTime(src.h, &c, &a, &w); err != nil {
+			return err
+		}
+		return f.out.finish(size, time.Unix(0, w.Nanoseconds()), time.Unix(0, c.Nanoseconds()))
+	}
 	if err := f.setSize(size); err != nil {
 		return err
 	}
@@ -162,9 +183,18 @@ func (f *ioFile) finish(size int64, src *ioFile) error {
 	return windows.CloseHandle(f.h)
 }
 
-func (f *ioFile) flush() error { return windows.FlushFileBuffers(f.h) }
+func (f *ioFile) flush() error {
+	if f.out != nil {
+		return f.out.dev.Sync()
+	}
+	return windows.FlushFileBuffers(f.h)
+}
 
 func (f *ioFile) close() {
+	if f.out != nil {
+		f.out.close()
+		return
+	}
 	if !f.closed {
 		f.closed = true
 		windows.CloseHandle(f.h)
@@ -187,6 +217,9 @@ func freeAligned(b []byte) {
 }
 
 func replaceFile(from, to string) error {
+	if lxIs(from) || lxIs(to) {
+		return fsRename(from, to)
+	}
 	a, err := windows.UTF16PtrFromString(lp(from))
 	if err != nil {
 		return err
@@ -205,7 +238,7 @@ func replaceFile(from, to string) error {
 }
 
 func copyAttributes(from, to string) {
-	if lxIs(from) {
+	if lxIs(from) || lxIs(to) {
 		return
 	}
 	a, e1 := windows.UTF16PtrFromString(lp(from))
@@ -240,11 +273,11 @@ func isDefect(err error) bool {
 
 // isNameErr: Das Laufwerk nimmt diesen Namen nicht an (zu lang oder unerlaubte Zeichen).
 func isNameErr(err error) bool {
-	return errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(err, windows.ERROR_BUFFER_OVERFLOW)
+	return errors.Is(err, errExtLong) || errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(err, windows.ERROR_BUFFER_OVERFLOW)
 }
 
 func isDiskFull(err error) bool {
-	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
+	return errors.Is(err, errExtFull) || errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
 }
 
 // ---- Laufwerke ----

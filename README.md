@@ -102,6 +102,7 @@ Unten wartet wie früher die Befehlszeile. Neu ist nur, was damals keiner brauch
 ## Bekannte Grenzen
 
 - **iPhone und iPad:** noch in Arbeit. Die nötigen Zusatzprogramme sind nicht im Setup.
+- **Linux-Partitionen (ext2, ext3, ext4):** Lesen geht. Schreiben ist neu, ab Werk aus und bisher nur mit Test-Images geprüft, noch nicht unter Windows an einer echten Platte. Bitte nur mit Platten ausprobieren, von denen es eine Kopie gibt.
 - Manche Handy-Hersteller sperren SMS auch über USB-Debugging.
 - Die Oberfläche gibt es nur auf Deutsch.
 - Virenscanner können anschlagen, weil Medusa Laufwerke direkt liest und Handys steuert. Bitte melde solche Fälle.

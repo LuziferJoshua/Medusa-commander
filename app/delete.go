@@ -13,7 +13,7 @@ var deleteWait = 3 * time.Second // so lange darf Windows brauchen, bis Gelösch
 
 func still(paths []string) (l []string) {
 	for _, p := range paths {
-		if _, err := os.Lstat(lp(p)); !os.IsNotExist(err) {
+		if _, err := rdLstat(p); !os.IsNotExist(err) {
 			l = append(l, p)
 		}
 	}
@@ -81,6 +81,9 @@ func deleteChecked(paths []string, del func([]string) error) (gone []string, err
 // kann, einen brauchbaren. Die Pfade in paths selbst bleiben, wie sie sind, außer
 // ihr eigener Name ist der falsche: Dann steht der neue danach in paths.
 func fixNames(paths []string) (n int) {
+	if len(paths) > 0 && lxIs(paths[0]) { // dort liegt es nie am Namen
+		return 0
+	}
 	var fix func(p string) string
 	fix = func(p string) string {
 		if st, err := os.Lstat(lp(p)); err == nil && st.IsDir() {

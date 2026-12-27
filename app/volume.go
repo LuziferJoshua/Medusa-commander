@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -197,7 +196,7 @@ func (p *plan) volumeInfo(dst string) (out []string) {
 }
 
 func mkdirAll(dir string) error {
-	return dirFull(dir, 0, os.MkdirAll(lp(dir), 0o777))
+	return dirFull(dir, 0, fsMkdirAll(dir))
 }
 
 const ramDisk = "RAM-Disk"

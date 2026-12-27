@@ -18,6 +18,7 @@ import (
 
 // Linux-Partitionen: Windows kennt sie nicht und bietet nur an, sie zu formatieren.
 // Medusa liest sie direkt von der Platte (extfs.go) und zeigt sie wie ein Laufwerk.
+// Schreiben geht nur nach ausdrücklicher Freigabe (lxwrite.go).
 //
 // Die Pfade sehen aus wie eine Netzwerkfreigabe (\\Linux-Platte\Daten\home\anna),
 // damit alles, was Pfade zerlegt, weiter funktioniert.
@@ -32,7 +33,8 @@ type lxDisk struct {
 	sig    string // ändert sich mit jeder anderen Platte oder Aufteilung
 	size   int64
 	sector int64
-	dev    io.ReaderAt // liest ab Anfang der Platte, beliebig krumme Stellen
+	dev    io.ReaderAt            // liest ab Anfang der Platte, beliebig krumme Stellen
+	rw     func() (extDev, error) // öffnet sie zum Schreiben, nil = geht nicht
 }
 
 type lxPart struct {
@@ -229,7 +231,16 @@ func lxRead(d lxDisk) (out []*lxPart) {
 				continue
 			}
 			if p.kind, p.err = "ext", err; err == nil {
-				p.fs, p.kind, p.label, p.size = e, e.kind(), e.label, e.total
+				p.fs, p.kind, p.label = e, e.kind(), e.label
+				// Bei einem Spiegel (off) wüsste die andere Hälfte nichts von der Änderung.
+				if d.rw != nil && off == 0 && e.total <= s.size && e.bs >= d.sector {
+					e.rw = func() (extDev, error) {
+						dev, err := d.rw()
+						return lxBound{dev, s.off, e.total}, err
+					}
+					e.w.onFail = func(err error, lost bool) { lxFailed(d.number, e.label, err, lost) }
+				}
+				p.size = e.total
 			}
 		} else {
 			p.kind, p.err = kind, errors.New(why)
@@ -287,7 +298,7 @@ func lxDrives() (out []driveInfo) {
 			d.label = fmt.Sprintf("Platte %d, Teil %d", p.disk.number, p.no)
 		}
 		if p.fs != nil {
-			d.free = p.fs.free
+			d.free = p.fs.free.Load()
 		}
 		out = append(out, d)
 	}
@@ -535,7 +546,7 @@ func lxOf(path string) *lxPart {
 
 func lxSpace(path string) (free, total int64) {
 	if p := lxOf(path); p != nil && p.fs != nil {
-		return p.fs.free, p.size
+		return p.fs.free.Load(), p.size
 	}
 	return 0, 0
 }
@@ -682,11 +693,12 @@ func lxQuick(root string) (out []entry) {
 	return out
 }
 
-// readOnly: Hier kann Medusa nur lesen (CD-Image oder Linux-Partition). Sagt es auch.
+// readOnly: Hier kann Medusa nur lesen (CD-Image) oder soll es (Linux-Partition ohne
+// Freigabe). Sagt es auch.
 func (a *app) readOnly(path string) bool {
 	switch {
 	case lxIs(path):
-		a.message("Linux-Partition", "Linux-Partitionen kann Medusa nur lesen, damit dort nichts kaputtgeht.\nDateien bitte mit F5 herauskopieren.")
+		return !a.lxUnlock(path)
 	case discView(path):
 		a.message("CD-Image", "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte mit F5 herauskopieren.")
 	default:

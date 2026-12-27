@@ -129,7 +129,9 @@ func (a *app) context(i, px, py int) {
 	case 0:
 		a.viewOrEnter()
 	case 1:
-		if !e.dir && !a.readOnly(p.path) {
+		if lxIs(p.path) {
+			a.message("Linux-Partition", "Andere Programme kommen nicht an diese Datei heran.\nBitte mit F5 herauskopieren, bearbeiten und wieder zurückkopieren.")
+		} else if !e.dir && !a.readOnly(p.path) {
 			a.fault(openWith(p.full(*e), true))
 		}
 	case 3:
@@ -176,11 +178,11 @@ func (a *app) renameEntry(p *panel, e *entry) {
 		return
 	}
 	dir := filepath.Dir(p.full(*e))
-	if _, err := os.Lstat(lp(filepath.Join(dir, n))); err == nil {
+	if _, err := rdLstat(filepath.Join(dir, n)); err == nil {
 		a.message("Umbenennen", "Ein Eintrag mit diesem Namen gibt es schon.")
 		return
 	}
-	if err := os.Rename(lp(p.full(*e)), lp(filepath.Join(dir, n))); err != nil {
+	if err := fsRename(p.full(*e), filepath.Join(dir, n)); err != nil {
 		a.fault(err)
 		return
 	}
@@ -271,7 +273,7 @@ func (a *app) numberFiles(p *panel) {
 		ch.files(plan[i].from, plan[i].to)
 		old[i] = plan[i].from
 		tmp := addName(plan[i].from, fmt.Sprintf(".mcren%d~", i))
-		if os.Rename(lp(plan[i].from), lp(tmp)) != nil {
+		if fsRename(plan[i].from, tmp) != nil {
 			fails++
 			plan[i].from = ""
 			continue
@@ -282,8 +284,8 @@ func (a *app) numberFiles(p *panel) {
 		if r.from == "" {
 			continue
 		}
-		if err := os.Rename(lp(r.from), lp(r.to)); err != nil {
-			os.Rename(lp(r.from), lp(old[i])) // alten Namen zurück
+		if err := fsRename(r.from, r.to); err != nil {
+			fsRename(r.from, old[i]) // alten Namen zurück
 			fails++
 		}
 	}
@@ -423,6 +425,10 @@ func (a *app) properties(p *panel) {
 // attributes ändert die Datei-/Ordner-Attribute (schreibgeschützt, versteckt,
 // System). Manche Änderungen – vor allem an Systemdateien – brauchen Admin.
 func (a *app) attributes(p *panel) {
+	if lxIs(p.path) {
+		a.message("Attribute", "Diese Merkmale gibt es nur unter Windows, nicht auf einer Linux-Partition.")
+		return
+	}
 	if a.readOnly(p.path) {
 		return
 	}

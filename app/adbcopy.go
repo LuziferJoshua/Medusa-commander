@@ -33,9 +33,11 @@ func (a *app) maybeDeviceCopy(src []source, target string, move bool) bool {
 	srcMtp, dstMtp := mtpIsPath(src[0].path), mtpIsPath(target)
 	srcIdev, dstIdev := idevIsPath(src[0].path), idevIsPath(target)
 	switch {
-	case lxIs(target):
-		a.readOnly(target)
-	case lxIs(src[0].path):
+	case lxIs(target) && !lxIs(src[0].path) && (srcAdb || srcMtp || srcIdev || inDisc(src[0].path)):
+		a.message("Linux-Partition", "Direkt vom Handy oder aus einem CD-Image geht das noch nicht.\nBitte erst auf den PC kopieren und von dort mit F5 auf die Linux-Partition.")
+	case lxIs(src[0].path) && (dstAdb || dstMtp || dstIdev):
+		a.message("Linux-Partition", "Direkt auf ein Handy geht das nicht.\nBitte erst auf den PC kopieren.")
+	case lxIs(target), lxIs(src[0].path):
 		return false // geht über das normale Kopieren
 	case discView(target):
 		a.message("CD-Image", "In ein CD-/DVD-Image kann nicht kopiert werden.\nBitte in der anderen Spalte einen Ordner auf dem PC öffnen.")

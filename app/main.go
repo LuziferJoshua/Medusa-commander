@@ -347,6 +347,7 @@ func Run(s tcl.Screen) {
 	a.cfg.Work = a.work
 	a.cfg.TreeL, a.cfg.TreeR = a.p[0].tree, a.p[1].tree
 	a.cfg.save()
+	lxSync()
 }
 
 func (a *app) prompt() string {
@@ -1197,7 +1198,7 @@ func (a *app) mkdir() {
 		return
 	}
 	if n, ok := a.input("Ordner anlegen", "Name des neuen Ordners:", ""); ok {
-		if err := os.MkdirAll(lp(a.abs(n)), 0o777); err != nil {
+		if err := fsMkdirAll(a.abs(n)); err != nil {
 			a.fault(err)
 			return
 		}
@@ -1781,6 +1782,7 @@ func ExitNow() {
 		instance.cfg.Work = instance.work
 		instance.cfg.save()
 	}
+	lxSync()
 	CrashDone()
 	os.Exit(0)
 }

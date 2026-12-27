@@ -19,7 +19,8 @@ import (
 func lp(p string) string { return p }
 
 type ioFile struct {
-	lx     *lxFile // Quelle auf einer Linux-Partition
+	lx     *lxFile  // Quelle auf einer Linux-Partition
+	out    *extFile // Ziel auf einer Linux-Partition
 	f      *os.File
 	direct bool
 	closed bool
@@ -37,6 +38,13 @@ func openRead(path string, direct bool) (*ioFile, error) {
 	return &ioFile{f: f, direct: direct}, err
 }
 func openWrite(path string, size int64, direct bool) (*ioFile, error) {
+	if lxIs(path) {
+		f, err := lxCreate(path, size)
+		if err != nil {
+			return nil, err
+		}
+		return &ioFile{out: f}, nil
+	}
 	f, err := os.Create(path)
 	if err == nil && size > 0 {
 		err = f.Truncate(size)
@@ -64,9 +72,30 @@ func (f *ioFile) seek(off int64) error {
 	_, err := f.f.Seek(off, 0)
 	return err
 }
-func (f *ioFile) write(b []byte) error { _, err := f.f.Write(b); return err }
-func (f *ioFile) flush() error         { return f.f.Sync() }
+func (f *ioFile) write(b []byte) error {
+	if f.out != nil {
+		return f.out.write(b)
+	}
+	_, err := f.f.Write(b)
+	return err
+}
+func (f *ioFile) flush() error {
+	if f.out != nil {
+		return f.out.dev.Sync()
+	}
+	return f.f.Sync()
+}
 func (f *ioFile) finish(size int64, src *ioFile) error {
+	if f.out != nil {
+		if src.lx != nil {
+			return f.out.finish(size, src.lx.in.mtime, src.lx.in.birth)
+		}
+		st, err := src.f.Stat()
+		if err != nil {
+			return err
+		}
+		return f.out.finish(size, st.ModTime(), time.Time{})
+	}
 	if st, err := f.f.Stat(); err != nil || st.Size() != size { // FAT über FUSE kann nicht kürzen
 		if err := f.f.Truncate(size); err != nil {
 			return err
@@ -86,6 +115,10 @@ func (f *ioFile) finish(size int64, src *ioFile) error {
 	return os.Chtimes(f.f.Name(), st.ModTime(), st.ModTime())
 }
 func (f *ioFile) close() {
+	if f.out != nil {
+		f.out.close()
+		return
+	}
 	if !f.closed {
 		f.closed = true
 		f.f.Close()
@@ -93,12 +126,14 @@ func (f *ioFile) close() {
 }
 func allocAligned(n int) ([]byte, error) { return make([]byte, n), nil }
 func freeAligned([]byte)                 {}
-func replaceFile(a, b string) error      { return os.Rename(a, b) }
+func replaceFile(a, b string) error      { return fsRename(a, b) }
 func copyAttributes(a, b string)         {}
 func isLocked(err error) bool            { return errors.Is(err, syscall.ETXTBSY) }
 func isDefect(err error) bool            { return errors.Is(err, syscall.EIO) }
-func isNameErr(err error) bool           { return errors.Is(err, syscall.ENAMETOOLONG) }
-func isDiskFull(err error) bool          { return errors.Is(err, syscall.ENOSPC) }
+func isNameErr(err error) bool {
+	return errors.Is(err, errExtLong) || errors.Is(err, syscall.ENAMETOOLONG)
+}
+func isDiskFull(err error) bool { return errors.Is(err, errExtFull) || errors.Is(err, syscall.ENOSPC) }
 func listDrives() []driveInfo {
 	f, t := freeSpace("/")
 	out := []driveInfo{{root: "/", label: "root", kind: "Fest", free: f, total: t}}

@@ -73,6 +73,16 @@ var systemNames = map[string]bool{
 	"hiberfil.sys": true, "swapfile.sys": true, "dumpstack.log.tmp": true, "lost+found": true,
 }
 
+// sameFile: Führen beide Pfade zur selben Datei?
+func sameFile(a string, x fs.FileInfo, b string, y fs.FileInfo) bool {
+	p, ok := x.(lxInfo)
+	q, ok2 := y.(lxInfo)
+	if ok && ok2 {
+		return p.in.no == q.in.no && sameVol(a, b)
+	}
+	return os.SameFile(x, y)
+}
+
 func samePath(a, b string) bool {
 	a, b = filepath.Clean(a), filepath.Clean(b)
 	if runtime.GOOS == "windows" {
@@ -217,8 +227,8 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 			return nil
 		}
 	}
-	if have, err := os.Lstat(lp(dst)); err == nil {
-		if si, e := rdStat(src); e == nil && os.SameFile(si, have) {
+	if have, err := rdLstat(dst); err == nil {
+		if si, e := rdStat(src); e == nil && sameFile(src, si, dst, have) {
 			s.note("Quelle und Ziel sind dieselbe Datei, ausgelassen: %s", src)
 			return nil
 		}
@@ -300,7 +310,7 @@ func freeDupName(dst string, taken map[string]bool) string {
 		if taken[cand] {
 			continue
 		}
-		if _, err := os.Lstat(lp(cand)); err == nil {
+		if _, err := rdLstat(cand); err == nil {
 			continue // existiert schon am Ziel
 		}
 		taken[cand] = true

@@ -52,8 +52,14 @@ BEDIENUNG (wie Norton Commander)
 
 SPEZIALFUNKTIONEN
   • Linux-Partitionen (ext2, ext3, ext4) auf angeschlossenen Platten
-    öffnen und Dateien herauskopieren. Medusa liest dort nur und
-    schreibt nichts. Fragt Windows „formatieren?“: immer Abbrechen!
+    öffnen und Dateien herauskopieren. Fragt Windows „formatieren?“:
+    immer Abbrechen!
+  • NEU, noch Versuch: auf Linux-Partitionen auch schreiben (F5 kopieren,
+    F6 umbenennen/verschieben, F7 Ordner, F8 löschen). Ab Werk aus:
+    Medusa fragt beim ersten Mal, die Freigabe gilt bis zum Beenden.
+    ACHTUNG: Geht etwas schief, können alle Daten darauf verloren sein.
+    Erst mit einer Platte testen, von der es eine Kopie gibt! Die Platte
+    erst abziehen, wenn Medusa fertig ist. Einen Papierkorb gibt es dort nicht.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

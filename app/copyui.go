@@ -275,22 +275,21 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 		}
 	}
 	dst := a.abs(in)
-	if discView(dst) {
-		a.readOnly(dst)
+	if discView(dst) && a.readOnly(dst) {
 		return
 	}
-	if move && lxIs(src[0].path) {
-		a.message(verb, "Von einer Linux-Partition kann nur kopiert werden, gelöscht wird dort nichts.\nEs wird kopiert.")
+	if move && lxIs(src[0].path) && a.readOnly(src[0].path) {
+		a.message(verb, "Dann wird nur kopiert, auf der Linux-Partition bleibt alles, wie es ist.")
 		move, verb = false, "Kopieren"
 	}
 	single := len(src) == 1 && allowRename && move
 	if single && !strings.HasSuffix(in, `\`) && !strings.HasSuffix(in, "/") {
-		st, err := os.Stat(lp(dst))
+		st, err := rdStat(dst)
 		// Neuer Name statt vorhandenem Ordner: umbenennen. Eine reine Änderung
 		// der Groß-/Kleinschreibung zeigt unter Windows auf die Quelle selbst.
 		if err != nil || samePath(dst, src[0].path) {
-			if _, e := os.Stat(lp(filepath.Dir(dst))); e == nil && strings.EqualFold(filepath.VolumeName(dst), filepath.VolumeName(src[0].path)) {
-				if err := os.Rename(lp(src[0].path), lp(dst)); err != nil {
+			if _, e := rdStat(filepath.Dir(dst)); e == nil && sameVol(dst, src[0].path) {
+				if err := fsRename(src[0].path, dst); err != nil {
 					a.fault(err)
 				} else {
 					indexMoved(src[0].path, dst)
@@ -304,7 +303,7 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 			return
 		}
 	}
-	if st, err := os.Stat(lp(dst)); err == nil && !st.IsDir() {
+	if st, err := rdStat(dst); err == nil && !st.IsDir() {
 		a.message(verb, "Das Ziel ist eine Datei, kein Ordner.")
 		return
 	}
@@ -316,9 +315,9 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 				a.message(verb, "Quelle und Ziel überschneiden sich:\n"+s.path)
 				return
 			}
-			_, err := os.Lstat(lp(t))
-			if os.IsNotExist(err) && strings.EqualFold(filepath.VolumeName(s.path), filepath.VolumeName(dst)) &&
-				os.MkdirAll(lp(dst), 0o777) == nil && os.Rename(lp(s.path), lp(t)) == nil {
+			_, err := rdLstat(t)
+			if os.IsNotExist(err) && sameVol(s.path, dst) &&
+				fsMkdirAll(dst) == nil && fsRename(s.path, t) == nil {
 				indexMoved(s.path, t)
 				continue
 			}

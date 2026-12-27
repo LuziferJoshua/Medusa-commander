@@ -3,6 +3,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"strings"
 )
@@ -12,7 +13,8 @@ func lxList() (out []lxDisk) {
 	for i, n := range strings.Split(os.Getenv("MEDUSA_LINUXIMG"), ":") {
 		if f, err := os.Open(n); err == nil {
 			st, _ := f.Stat()
-			d := lxDisk{number: i + 1, sig: n + st.ModTime().String(), size: st.Size(), sector: 512, dev: lxAligned{f, 512}}
+			d := lxDisk{number: i + 1, sig: fmt.Sprint(n, st.Size()), size: st.Size(), sector: 512, dev: lxAligned{f, 512},
+				rw: func() (extDev, error) { return os.OpenFile(n, os.O_RDWR, 0) }}
 			if lx.sigs[d.number] == d.sig {
 				f.Close() // schon bekannt
 			}

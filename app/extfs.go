@@ -9,12 +9,13 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
 
-// Leser für die Linux-Dateisysteme ext2, ext3 und ext4. Er kann nur lesen: Es gibt
-// hier keine einzige Funktion, die etwas auf den Datenträger schreibt.
+// Leser für die Linux-Dateisysteme ext2, ext3 und ext4. In dieser Datei schreibt keine
+// einzige Funktion etwas auf den Datenträger, das macht nur extwrite.go.
 //
 // Wurde die Platte unter Linux ohne Auswerfen abgezogen, stehen die letzten
 // Änderungen nur im Journal. Linux trägt sie beim nächsten Einhängen nach. Medusa
@@ -60,14 +61,20 @@ type extFS struct {
 	desc     int64
 	label    string
 	uuid     string
-	free     int64
+	free     atomic.Int64 // ohne die Reserve für den Verwalter
 	total    int64
+	super    []byte            // Superblock, wie er auf dem Datenträger steht
 	jrnl     map[uint64]uint64 // Block -> neuere Fassung im Journal
 	jesc     map[uint64]bool   // dort steht statt der Journal-Kennung eine Null
+	jown     bool              // das Journal stammt von einer unterbrochenen Medusa-Kopie
 
 	mu    sync.Mutex
 	chunk map[int64][]byte
-	dirs  map[uint32][]extEnt
+	dirs  map[uint32]*extDir
+	over  map[uint64][]byte // geändert, aber noch nicht geschrieben; die Blöcke selbst ändern sich nie
+
+	rw func() (extDev, error) // öffnet den Datenträger zum Schreiben, nil = geht nicht
+	w  extWriter
 }
 
 type extInode struct {
@@ -88,6 +95,36 @@ type extEnt struct {
 	name, raw string
 	ino       uint32
 	typ       uint8
+	blk       uint32 // der wievielte Block des Ordners
+}
+
+// extDir ist ein gelesener Ordner. low und raw entstehen erst beim ersten Suchen.
+type extDir struct {
+	list  []extEnt
+	stale bool               // list passt nicht mehr, low schon
+	low   map[string]*extEnt // Name in Kleinbuchstaben
+	raw   map[string]*extEnt
+}
+
+func (d *extDir) index() {
+	if d.low != nil {
+		return
+	}
+	d.low, d.raw = make(map[string]*extEnt, len(d.list)), make(map[string]*extEnt, len(d.list))
+	for i := range d.list {
+		x := d.list[i]
+		d.low[strings.ToLower(x.name)], d.raw[x.raw] = &x, &x
+	}
+}
+
+func (d *extDir) all() []extEnt {
+	if d.stale {
+		d.list, d.stale = make([]extEnt, 0, len(d.low)), false
+		for _, x := range d.low {
+			d.list = append(d.list, *x)
+		}
+	}
+	return d.list
 }
 
 func extOpen(dev io.ReaderAt) (*extFS, error) {
@@ -104,8 +141,8 @@ func extOpen(dev io.ReaderAt) (*extFS, error) {
 	}
 	e := &extFS{dev: dev, bs: 1024 << le.Uint32(b[24:]), blocks: uint64(le.Uint32(b[4:])), inodes: le.Uint32(b),
 		inoSize: 128, ipg: le.Uint32(b[40:]), bpg: le.Uint32(b[32:]), first: le.Uint32(b[20:]), desc: 32,
-		chunk: map[int64][]byte{}, dirs: map[uint32][]extEnt{}}
-	free := uint64(le.Uint32(b[12:]))
+		chunk: map[int64][]byte{}, dirs: map[uint32]*extDir{}, over: map[uint64][]byte{}, super: b}
+	free, keep := uint64(le.Uint32(b[12:])), uint64(le.Uint32(b[8:]))
 	if le.Uint32(b[76:]) > 0 {
 		e.inoSize = int64(le.Uint16(b[88:]))
 		e.compat, e.incompat, e.rocompat = le.Uint32(b[92:]), le.Uint32(b[96:]), le.Uint32(b[100:])
@@ -117,6 +154,7 @@ func extOpen(dev io.ReaderAt) (*extFS, error) {
 	if e.incompat&extIn64 != 0 {
 		e.blocks |= uint64(le.Uint32(b[0x150:])) << 32
 		free |= uint64(le.Uint32(b[0x158:])) << 32
+		keep |= uint64(le.Uint32(b[0x154:])) << 32
 		e.desc = max(int64(le.Uint16(b[0xFE:])), 32)
 	}
 	if e.incompat&extInJDev != 0 {
@@ -128,7 +166,8 @@ func extOpen(dev io.ReaderAt) (*extFS, error) {
 	if e.ipg == 0 || e.bpg == 0 || e.blocks == 0 || e.blocks > math.MaxInt64/uint64(e.bs) || e.inoSize < 128 || e.inoSize > e.bs || e.desc > e.bs {
 		return nil, errExtBad
 	}
-	e.total, e.free = int64(e.blocks)*e.bs, int64(min(free, e.blocks))*e.bs
+	e.total = int64(e.blocks) * e.bs
+	e.free.Store(int64(max(min(free, e.blocks), keep)-keep) * e.bs)
 	if e.incompat&extInJrnl != 0 && e.compat&4 != 0 {
 		if err := e.replay(le.Uint32(b[0xE0:])); err != nil {
 			return nil, fmt.Errorf("Journal nicht lesbar: %w", err)
@@ -206,15 +245,23 @@ func (e *extFS) meta(no uint64, at, n int64) ([]byte, error) {
 	if no >= e.blocks || at+n > e.bs {
 		return nil, errExtBad
 	}
+	b := make([]byte, n)
+	e.mu.Lock()
+	o := e.over[no]
 	from, new := e.jrnl[no]
+	esc := e.jesc[no]
+	e.mu.Unlock()
+	if o != nil {
+		copy(b, o[at:])
+		return b, nil
+	}
 	if !new {
 		from = no
 	}
-	b := make([]byte, n)
 	if err := e.raw(b, int64(from)*e.bs+at); err != nil {
 		return nil, err
 	}
-	if new && e.jesc[no] {
+	if new && esc {
 		for i, m := range jbdMagic {
 			if j := int64(i) - at; j >= 0 && j < n {
 				b[j] = m
@@ -229,9 +276,12 @@ func (e *extFS) data(no uint64, at int64, p []byte) error {
 	if no >= e.blocks || uint64(at+int64(len(p))+e.bs-1)/uint64(e.bs) > e.blocks-no {
 		return errExtBad
 	}
-	for len(p) > 0 && len(e.jrnl) > 0 { // Blockweise, falls einer davon im Journal neuer ist
+	e.mu.Lock()
+	jrnl := e.jrnl
+	e.mu.Unlock()
+	for len(p) > 0 && len(jrnl) > 0 { // Blockweise, falls einer davon im Journal neuer ist
 		n := min(e.bs-at, int64(len(p)))
-		if _, new := e.jrnl[no]; new {
+		if _, new := jrnl[no]; new {
 			b, err := e.meta(no, at, n)
 			if err != nil {
 				return err
@@ -239,7 +289,7 @@ func (e *extFS) data(no uint64, at int64, p []byte) error {
 			copy(p, b)
 		} else {
 			for int64(len(p)) > n {
-				if _, new := e.jrnl[no+uint64((at+n)/e.bs)]; new {
+				if _, new := jrnl[no+uint64((at+n)/e.bs)]; new {
 					break
 				}
 				n = min(n+e.bs, int64(len(p)))
@@ -531,11 +581,40 @@ func (e *extFS) readAt(in *extInode, p []byte, off int64) (int, error) {
 // ---- Ordner ----
 
 func (e *extFS) readDir(in *extInode) ([]extEnt, error) {
+	d, err := e.dir(in)
+	if d == nil {
+		return nil, err
+	}
 	e.mu.Lock()
-	l, ok := e.dirs[in.no]
+	defer e.mu.Unlock()
+	return d.all(), err
+}
+
+// dirFind sucht einen Eintrag: raw = so steht er auf dem Datenträger.
+func (e *extFS) dirFind(in *extInode, name string, raw bool) (x extEnt, ok bool, err error) {
+	d, err := e.dir(in)
+	if d == nil {
+		return x, false, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	d.index()
+	p := d.low[strings.ToLower(name)]
+	if raw {
+		p = d.raw[name]
+	}
+	if p == nil {
+		return x, false, err
+	}
+	return *p, true, err
+}
+
+func (e *extFS) dir(in *extInode) (*extDir, error) {
+	e.mu.Lock()
+	d := e.dirs[in.no]
 	e.mu.Unlock()
-	if ok {
-		return l, nil
+	if d != nil {
+		return d, nil
 	}
 	if !in.dir() {
 		return nil, errors.New("das ist kein Ordner")
@@ -546,7 +625,7 @@ func (e *extFS) readDir(in *extInode) ([]extEnt, error) {
 	var out []extEnt
 	var bad error
 	le := binary.LittleEndian
-	take := func(b []byte) {
+	take := func(b []byte, blk uint32) {
 		for len(b) >= 8 {
 			ino, step, n, typ := le.Uint32(b), int(le.Uint16(b[4:])), int(b[6]), b[7]
 			if e.incompat&extInType == 0 {
@@ -560,14 +639,14 @@ func (e *extFS) readDir(in *extInode) ([]extEnt, error) {
 				return
 			}
 			if name := string(b[8 : 8+min(n, step-8)]); ino != 0 && n > 0 && name != "." && name != ".." {
-				out = append(out, extEnt{raw: name, ino: ino, typ: typ})
+				out = append(out, extEnt{raw: name, ino: ino, typ: typ, blk: blk})
 			}
 			b = b[step:]
 		}
 	}
 	if in.flags&extFlInline != 0 {
-		take(in.inline[4:60]) // davor steht die Nummer des übergeordneten Ordners
-		take(in.inline[60:])
+		take(in.inline[4:60], 0) // davor steht die Nummer des übergeordneten Ordners
+		take(in.inline[60:], 0)
 	} else {
 		if in.size > 4<<30 {
 			return nil, errExtBad
@@ -577,7 +656,7 @@ func (e *extFS) readDir(in *extInode) ([]extEnt, error) {
 			no, _, err := e.run(in, l)
 			if err == nil && no != 0 {
 				if b, err = e.meta(no, 0, e.bs); err == nil {
-					take(b)
+					take(b, uint32(l))
 				}
 			}
 			if err != nil {
@@ -586,15 +665,19 @@ func (e *extFS) readDir(in *extInode) ([]extEnt, error) {
 		}
 	}
 	showNames(out)
+	d = &extDir{list: out}
 	if bad == nil {
 		e.mu.Lock()
+		defer e.mu.Unlock()
+		if old := e.dirs[in.no]; old != nil { // ein anderer war schneller
+			return old, nil
+		}
 		if len(e.dirs) >= extDirs {
 			clear(e.dirs)
 		}
-		e.dirs[in.no] = out
-		e.mu.Unlock()
+		e.dirs[in.no] = d
 	}
-	return out, bad
+	return d, bad
 }
 
 // showNames gibt jedem Eintrag einen Namen, der unter Windows geht. Linux erlaubt
@@ -653,18 +736,8 @@ func (e *extFS) find(parts []string, follow bool) (*extInode, error) {
 					continue
 				}
 			}
-			l, err := e.readDir(stack[len(stack)-1])
-			var hit *extEnt
-			for k := range l {
-				if raw && l[k].raw == p || !raw && l[k].name == p {
-					hit = &l[k]
-					break
-				}
-				if !raw && hit == nil && strings.EqualFold(l[k].name, p) {
-					hit = &l[k]
-				}
-			}
-			if hit == nil {
+			hit, ok, err := e.dirFind(stack[len(stack)-1], p, raw)
+			if !ok {
 				if err == nil {
 					err = fs.ErrNotExist
 				}
@@ -781,6 +854,7 @@ func (e *extFS) replay(no uint32) error {
 		size = 16
 	}
 	seq := seq0
+	own := true
 scan:
 	for l, n := start, uint32(0); n < end-first; n++ {
 		b, _, err := block(l)
@@ -818,6 +892,7 @@ scan:
 			}
 		case 2: // abgeschlossen: Erst jetzt gilt es
 			all = append(all, open...)
+			own = own && be.Uint32(b[56:]) == extMark
 			for k, s := range openRev {
 				revoked[k] = s
 			}
@@ -847,8 +922,9 @@ scan:
 		}
 		jrnl[c.to], jesc[c.to] = c.from, c.esc
 	}
-	e.jrnl, e.jesc = jrnl, jesc
+	e.jown = own && len(all) > 0
 	e.mu.Lock()
+	e.jrnl, e.jesc = jrnl, jesc
 	clear(e.dirs)
 	e.mu.Unlock()
 	return nil

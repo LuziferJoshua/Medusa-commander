@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"os"
 	"unicode/utf16"
 )
 
@@ -31,6 +30,9 @@ const maxShellPath = 259
 // noBin nennt den Grund, warum paths nicht in den Papierkorb passen, "" = passen.
 // size ist die bekannte Größe, bei Ordnern fehlt sie.
 func noBin(paths []string, size int64) string {
+	if lxIs(paths[0]) {
+		return "Auf einer Linux-Partition hat Medusa keinen Papierkorb."
+	}
 	for _, p := range paths {
 		if len(utf16.Encode([]rune(p))) > maxShellPath {
 			return "Name und Ordner sind zusammen zu lang für den Papierkorb."
@@ -76,7 +78,7 @@ func (a *app) askDelete(what string, paths []string, size int64) (wipe, ok bool)
 func wipeAll(paths []string) error {
 	var errs []error
 	for _, p := range paths {
-		if err := os.RemoveAll(lp(p)); err != nil {
+		if err := fsRemoveAll(p); err != nil {
 			errs = append(errs, err)
 		}
 	}

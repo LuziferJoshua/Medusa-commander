@@ -28,6 +28,9 @@ func badName(f *fileItem) error {
 // nameFits prüft vor dem Kopieren, ob das Ziel so einen langen Namen annimmt. Sonst
 // fiele es erst auf, wenn die ganze Datei schon drüben ist.
 func nameFits(dst string) bool {
+	if lxIs(dst) {
+		return byteLen(filepath.Base(dst)) <= extNameMax
+	}
 	dir, name := filepath.Split(dst)
 	most := volOf(dir).nameMax(name)
 	if nameLen(name) > most {
@@ -55,7 +58,7 @@ var errLongPath = errors.New("zu lang wegen tieferer Ordnerstruktur am Ziel")
 // pathRule: Der Pfad soll am Ziel lesbar bleiben. War er schon in der Quelle zu lang,
 // wird trotzdem kopiert, sonst fehlte die Datei in der Sicherung.
 func (f *fileItem) pathRule() bool {
-	return (nameLen(f.src) <= maxPath || lxIs(f.src)) && !isDevicePath(f.dst)
+	return (nameLen(f.src) <= maxPath || lxIs(f.src)) && !isDevicePath(f.dst) && !lxIs(f.dst)
 }
 
 // deep: Der Name selbst geht, aber mit dem tieferen Ordner am Ziel wird es zu lang.
@@ -164,7 +167,7 @@ func checkName(f *fileItem, name string, used map[string]bool) string {
 	if _, err := rdLstat(src); err == nil && !samePath(src, f.src) {
 		return "In diesem Ordner gibt es schon eine Datei mit diesem Namen."
 	}
-	if _, err := os.Lstat(lp(dst)); err == nil {
+	if _, err := rdLstat(dst); err == nil {
 		return "Am Ziel gibt es schon eine Datei mit diesem Namen."
 	}
 	return ""

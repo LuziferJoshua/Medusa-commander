@@ -258,6 +258,9 @@ func (j *job) run() {
 	if !j.cancelled.Load() {
 		j.finishDirs()
 	}
+	if err := lxSync(); err != nil { // erst jetzt sind die letzten Dateien sicher drauf
+		j.fail("Linux-Partition", fmt.Errorf("Die zuletzt kopierten Dateien sind vielleicht nicht angekommen: %w", err))
+	}
 	close(j.finished)
 }
 
@@ -516,7 +519,7 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	defer func() {
 		if !committed {
 			w.close()
-			os.Remove(lp(tmp))
+			fsRemove(tmp)
 			j.done.Add(-s.done.Swap(0))
 		}
 	}()
@@ -583,7 +586,7 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	copyAttributes(f.src, f.dst)
 	if j.opt.Move {
 		r.close()
-		if err := os.Remove(lp(f.src)); err != nil {
+		if err := fsRemove(f.src); err != nil {
 			err = fmt.Errorf("kopiert, aber Quelle nicht löschbar: %w", err)
 			j.fail(f.src, err)
 			j.plan.result(f, stNew, err.Error())
@@ -718,10 +721,10 @@ func (j *job) finishDirs() {
 		if d.root {
 			continue
 		}
-		os.Chtimes(lp(d.dst), time.Time{}, d.mtime)
+		fsChtimes(d.dst, d.mtime)
 		copyAttributes(d.src, d.dst)
 		if j.opt.Move {
-			os.Remove(lp(d.src)) // gelingt nur, wenn leer – so gewollt
+			fsRemove(d.src) // gelingt nur, wenn leer – so gewollt
 		}
 	}
 }
