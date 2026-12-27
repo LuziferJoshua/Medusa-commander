@@ -47,10 +47,12 @@ type sortPart struct {
 }
 
 type sortSet struct {
-	name  string // so heißt der Ordner
-	kind  string // "" = doch keiner, jede Datei für sich
-	whole bool   // ein ganzer Ordner
-	parts []sortPart
+	name   string // so heißt der Ordner
+	sub    string // Unterordner in der Art
+	kind   string // "" = doch keiner, jede Datei für sich
+	whole  bool   // ein ganzer Ordner
+	ollama bool   // der Name jeder Datei nennt schon ihren Inhalt
+	parts  []sortPart
 }
 
 func (s *sortSet) has(ext string) bool {
@@ -174,9 +176,9 @@ func rawImage(path string, size int64) bool {
 	return n == 6 && (string(b[:6]) == "\x01CD001" || string(b[:6]) == "\x00BEA01")
 }
 
-// vmDir sammelt alles aus dem Ordner einer virtuellen Maschine.
-func vmDir(root, path string, stop func() bool, bad func(string)) (*sortSet, error) {
-	s := &sortSet{name: filepath.Base(path), kind: kindVM, whole: true}
+// wholeDir sammelt alles aus einem Ordner, der zusammenbleibt.
+func wholeDir(kind, root, path string, stop func() bool, bad func(string)) (*sortSet, error) {
+	s := &sortSet{name: filepath.Base(path), kind: kind, whole: true}
 	base := path
 	if !lxIs(path) {
 		base = lp(path)

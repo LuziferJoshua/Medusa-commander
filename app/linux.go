@@ -903,7 +903,20 @@ func lxSystem(root string) bool {
 
 var lxSkipRoot = map[string]bool{"usr": true, "etc": true, "bin": true, "sbin": true, "lib": true, "lib32": true, "lib64": true,
 	"libx32": true, "proc": true, "sys": true, "dev": true, "run": true, "boot": true, "snap": true, "tmp": true, "opt": true, "var": true,
-	"nix": true, "gnu": true}
+	"nix": true, "gnu": true, "timeshift": true}
+
+// lxTree: Liegt in dem Ordner ein ganzes Linux-System, etwa als Sicherung?
+func lxTree(dir string) bool {
+	if dir == "/" { // der Rechner selbst
+		return false
+	}
+	for _, n := range []string{"etc", "usr", "var"} {
+		if !exists(filepath.Join(dir, n)) {
+			return false
+		}
+	}
+	return true
+}
 
 func lxSkipDir(root, parent, name string) bool {
 	return samePath(parent, lxRoot(root)) && (name == "lost+found" || lxSkipRoot[name] && lxSystem(root))

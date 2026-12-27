@@ -241,3 +241,88 @@ func TestRecycleDupes(t *testing.T) {
 		}
 	}
 }
+
+// Linux: Bibliotheken und Module bleiben liegen, Pakete zum Installieren kommen mit.
+func TestLinuxFiles(t *testing.T) {
+	for n, junk := range map[string]bool{"libc.so.6": true, "libfoo.so": true, "libz.so.1.2.11": true, "nvidia.ko": true, "x.pyc": true,
+		"brief.so.pdf": false, "foto.jpg": false, "so.txt": false, "discord.deb": false} {
+		if sysJunk(n) != junk {
+			t.Error(n, !junk)
+		}
+	}
+	for _, n := range []string{"discord.deb", "a.rpm", "Krita.AppImage", "spiel.flatpak", "treiber.run", "app.apk"} {
+		if k := sortKindPC(n); !strings.HasPrefix(k, "Installation") && k != sortApps {
+			t.Error(n, k)
+		}
+	}
+	if !mediaSkipDir("/x", "/x/src", "linux-headers-4.15.0-54", false) {
+		t.Error("Kernel-Quelltexte")
+	}
+}
+
+// Die Auswahlliste vor dem Sortieren kennt jede Art, und was abgewählt ist, bleibt liegen.
+func TestSortPick(t *testing.T) {
+	src := t.TempDir()
+	for _, n := range []string{"a.jpg", "wuerfel.stl", "druck.gcode", "kopf.h", "arial.ttf", "brief.pdf", "text.docx", "setup.deb", "raetsel.xyz"} {
+		os.WriteFile(filepath.Join(src, n), []byte(n), 0o644)
+	}
+	run := func(off map[string]bool, way int, other bool) (string, sortFound) {
+		j := &sortJob{src: []source{{path: src}}, target: t.TempDir(), way: way, levels: sortWays[way].presets[0].levels, cat: catNone, other: other, off: sortOffKinds(off)}
+		p, f, err := j.plan(func() bool { return false }, func(string) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var l []string
+		for _, x := range p.files {
+			l = append(l, filepath.Base(x.src))
+		}
+		slices.Sort(l)
+		return strings.Join(l, " "), f
+	}
+	for way := range 2 {
+		if g, f := run((&config{}).sortOffNow(), way, false); g != "a.jpg brief.pdf druck.gcode text.docx wuerfel.stl" || f.off != 3 || f.other != 1 {
+			t.Error(way, g, f.off, f.other)
+		}
+	}
+	none := map[string]bool{}
+	for _, k := range sortPicks {
+		none[k.label] = true
+	}
+	delete(none, "Dokumente")
+	if g, _ := run(none, byKind, false); g != "text.docx" { // PDFs sind eine eigene Art
+		t.Error(g)
+	}
+	if g, _ := run(map[string]bool{}, byKind, true); !strings.Contains(g, "kopf.h") || !strings.Contains(g, "raetsel.xyz") {
+		t.Error("alles", g)
+	}
+	seen := map[string]bool{}
+	for _, k := range sortPicks {
+		for _, n := range k.kinds {
+			seen[n] = true
+		}
+	}
+	for _, k := range mediaKinds[1:] {
+		if !seen[k.name] {
+			t.Error("fehlt in der Liste:", k.name)
+		}
+	}
+}
+
+// Jede Endung aus dem 3D-Druck landet auch dort und nicht bei einer anderen Art.
+func TestCadKinds(t *testing.T) {
+	for want, m := range map[string]map[string]bool{"3D-Druck & CAD": cadExt, kindDesign: designExt, kindCraft: craftExt, "Schriften": fontExt, kindAI: aiExt, kindMail: mailExt} {
+		for x := range m {
+			if k := sortKindPC("teil" + x); k != want {
+				t.Error(x, k, want)
+			}
+			if sysJunk("teil" + x) {
+				t.Error("Systemdatei?", x)
+			}
+		}
+	}
+	// Eine gespeicherte Auswahl von früher kennt neue Arten nicht: Dann gilt, was anfangs gilt.
+	c := &config{SortOff: map[string]bool{"Bilder": true, "Schriften": false}}
+	if off := c.sortOffNow(); !off["Bilder"] || off["Schriften"] || !off["Treiber"] || off["Videos"] {
+		t.Error(off)
+	}
+}

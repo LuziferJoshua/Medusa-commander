@@ -114,7 +114,21 @@ SPEZIALFUNKTIONEN
     Größe, Datum und Zeit zurück.
   • Sortieren, wenn auf einem Laufwerk alles markiert ist: Die Ordner des
     Betriebssystems (Windows oder Linux) bleiben außen vor. Einzeln
-    markiert kommen sie mit.
+    markiert kommen sie mit. Auch Sicherungen eines Linux-Systems (etwa
+    „timeshift“) werden erkannt.
+  • „Dateien sortieren“ fragt zuerst, welche Arten mitkommen, von Bildern
+    bis zu 3D-Druck & CAD, Laser, Plotter & CNC (auch Formate der
+    Hersteller), Grafik & Design und BIOS & Firmware. Anfangs aus sind
+    Installationspakete, portable Programme (der ganze Ordner bleibt
+    zusammen), KI-Modelle (aus Ollama jedes in seinem Ordner), E-Mails
+    samt Postfächern und Anlagen, Schriften und Programmier-Dateien.
+  • Treiber (anfangs aus): Medusa sammelt Treiberpakete, auch die aus
+    einem ganz ausgewählten Windows-Laufwerk, und legt „Treiber
+    installieren.cmd“ dazu. Ein Doppelklick zeigt alle mit Häkchen.
+  • Beim Einlesen zeigt „Dateien sortieren“, wie viele Dateien es sind,
+    wie weit es ist und wie lange es etwa noch dauert.
+  • Die Spalte „Typ“ ist vier Zeichen breit. Hat ein Ordner längere
+    Endungen, wird sie nur dort breiter, außer man stellt sie selbst ein.
   • Vorschau-Speicher: Fertige Vorschaubilder bleiben auf der Platte, bis
     1 GB, von Wechselmedien bis 100 MB und nur, solange sie stecken.
     Leeren oder ausschalten: Medusa-Menü (F2), „Vorschau-Speicher“.

@@ -78,6 +78,7 @@ func (a *app) busyLive(warn, hint string, width, rows int, key func(rune), fn fu
 	if warn != "" {
 		h = rows + 7
 	}
+	was, since := "", time.Now()
 	gap := 0
 	if key != nil { // Platz für den Knopf
 		gap = 1
@@ -114,7 +115,14 @@ func (a *app) busyLive(warn, hint string, width, rows int, key func(rune), fn fu
 			a.solid(x, row, fit(warn, w), colBlack, colMark)
 			row += 2
 		}
-		a.solid(x, row, "Esc = abbrechen"+hint, colDim, colDlg)
+		if now := t.title + strings.Join(t.lines, "\n"); now != was {
+			was, since = now, time.Now()
+		}
+		wait := ""
+		if d := time.Since(since); d > 15*time.Second { // große Datei oder schlecht lesbare Stelle
+			wait = fmt.Sprintf("   (seit %s an dieser Stelle)", fmtDur(d))
+		}
+		a.solid(x, row, fit("Esc = abbrechen"+hint+wait, w), colDim, colDlg)
 		switch ev := a.next().(type) {
 		case *tcl.EventKey:
 			if ev.Key() == tcl.KeyEscape {

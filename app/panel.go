@@ -48,6 +48,10 @@ type panel struct {
 	grows    int
 	diskVol  string
 	disk     diskInfo
+	extW     int    // Breite für die Endungen in diesem Ordner, siehe extWidth
+	extOf    *entry // dafür berechnet
+	extN     int
+	extHand  string // in diesem Ordner von Hand eingestellt
 	facts    func(driveInfo) driveFacts
 	disks    func(string) diskInfo // Laufwerksdaten für die Listen, siehe driveTag
 }
@@ -450,7 +454,7 @@ var aggSkipDirs = map[string]bool{"appdata": true, "anwendungsdaten": true, "app
 // mediaSkipDir: Den Ordner name in parent lässt die Sammelsuche ab root aus.
 func mediaSkipDir(root, parent, name string, wide bool) bool {
 	l := strings.ToLower(name)
-	if aggSkipDirs[l] || strings.HasPrefix(name, ".") || sysDir(parent, name) {
+	if aggSkipDirs[l] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "linux-headers-") || sysDir(parent, name) || lxSkipRoot[name] && lxTree(parent) {
 		return true
 	}
 	if !wide {

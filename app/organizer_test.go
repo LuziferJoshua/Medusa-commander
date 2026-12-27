@@ -299,3 +299,14 @@ func TestSortTwiceCopy(t *testing.T) {
 		t.Error(g)
 	}
 }
+
+func TestSortProgress(t *testing.T) {
+	s := sortProgress{all: 98_000, dir: "D:\\Bilder"}
+	if g := s.text(); g != "Ordner werden gelesen, 98.000 Dateien gefunden\nD:\\Bilder" {
+		t.Error(g)
+	}
+	s.n, s.start, s.cmp = 24_500, time.Now().Add(-10*time.Minute), "film.mp4"
+	if g := s.text(); g != "24.500 von 98.000 Dateien (25 %), noch etwa 30 Minuten\nD:\\Bilder\nGibt es schon, vergleiche den Inhalt: film.mp4" {
+		t.Error(g)
+	}
+}

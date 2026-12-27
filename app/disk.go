@@ -341,6 +341,7 @@ type config struct {
 	SortSame     int                  // Sortieren: gleicher Name, anderer Inhalt (sameNumber ...)
 	SortYear     bool                 // Reihenfolge der Vorlagen in SortLast ist die neue
 	SortLast     sortChoice           // „Dateien sortieren“: letzte Auswahl
+	SortOff      map[string]bool      // „Dateien sortieren“: abgewählte Arten, siehe sortOffNow
 	RunTime      int                  // Lauftext: Zehntelsekunden je Schritt (0 = 1)
 	RunHold      int                  // Lauftext: Halt am Anfang in Zehntelsekunden (0 = 8)
 	RunStep      int                  // Lauftext: Schrittweite, Nummer in runSteps

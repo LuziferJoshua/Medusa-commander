@@ -439,7 +439,8 @@ func TestLinuxRetry(t *testing.T) {
 // markiert kommen sie mit.
 func TestLinuxSortSystem(t *testing.T) {
 	src := t.TempDir()
-	for _, n := range []string{"etc/logo.png", "usr/share/icons/symbol.png", "bin/x.png", "home/anna/Bilder/foto.jpg", "media/film.mp4", "bild.jpg"} {
+	for _, n := range []string{"etc/logo.png", "usr/share/icons/symbol.png", "bin/x.png", "home/anna/Bilder/foto.jpg", "media/film.mp4", "bild.jpg",
+		"home/anna/sicherung/usr/share/s.png", "home/anna/sicherung/etc/e.png", "home/anna/sicherung/var/v.png", "home/anna/sicherung/home/alt.jpg", "timeshift/t.png"} {
 		p := filepath.Join(src, filepath.FromSlash(n))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, bytes.Repeat([]byte(n), 9000), 0o644)
@@ -470,8 +471,8 @@ func TestLinuxSortSystem(t *testing.T) {
 		}
 		return got, f
 	}
-	all, f := plan("bild.jpg", "bin", "etc", "home", "lost+found", "media", "usr")
-	if all != "bild.jpg foto.jpg film.mp4 " || f.sysDirs != 4 || !strings.Contains(f.text(), "bin, etc, lost+found, usr") {
+	all, f := plan("bild.jpg", "bin", "etc", "home", "lost+found", "media", "timeshift", "usr")
+	if all != "bild.jpg foto.jpg alt.jpg film.mp4 " || f.sysDirs != 5 || !strings.Contains(f.text(), "bin, etc, lost+found, timeshift") {
 		t.Error(all, f.sysDirs, f.text())
 	}
 	if one, _ := plan("usr"); one != "symbol.png " {

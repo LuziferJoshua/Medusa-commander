@@ -52,7 +52,7 @@ func TestSortSets(t *testing.T) {
 		return f
 	}
 	want := []string{
-		"Audio/Musik/2019/Album.flac",
+		"Audio/Musik/2019/Album.flac", "BIOS & Firmware/2019/bios.bin",
 		"Disk-Images/2019/Matrix (2)/Matrix.ccd", "Disk-Images/2019/Matrix (2)/Matrix.img", "Disk-Images/2019/Matrix (2)/Matrix.sub",
 		"Disk-Images/2019/Matrix/Matrix.ccd", "Disk-Images/2019/Matrix/Matrix.cue", "Disk-Images/2019/Matrix/Matrix.img", "Disk-Images/2019/Matrix/Matrix.sub",
 		"Disk-Images/2019/Quake/Quake.cue", "Disk-Images/2019/Quake/Spur 1.bin", "Disk-Images/2019/Quake/Spur 2.wav",
@@ -75,7 +75,7 @@ func TestSortSets(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	fillImages(t, src)
 	f := run(job(src, dst))
-	if f.sets != 7 || f.numbered != 1 || f.other != 3 {
+	if f.sets != 7 || f.numbered != 1 || f.other != 2 {
 		t.Errorf("%+v", f)
 	}
 	g := fix(treeNames(t, dst))
@@ -88,7 +88,7 @@ func TestSortSets(t *testing.T) {
 		slices.Sort(want)
 	}
 	check("sortiert", dst, want)
-	for _, x := range []string{"Musik/Album.cue", "Firmware/bios.bin", "Filme/film.sub"} {
+	for _, x := range []string{"Musik/Album.cue", "Filme/film.sub"} {
 		if !exists(filepath.Join(src, x)) {
 			t.Error("weg:", x)
 		}

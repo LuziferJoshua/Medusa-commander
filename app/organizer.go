@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dhowden/tag"
@@ -200,6 +201,7 @@ type sortJob struct {
 	levels []string
 	exts   map[string]bool // leer = alle
 	other  bool            // auch unbekannte Dateiarten
+	off    map[string]bool // abgewählte Arten, nil = keine Auswahl getroffen
 	cat    int             // nach Herkunft: Kamera, WhatsApp, Download ... (catIn ...)
 	small  bool            // Kleines in eigene Ordner
 	whole  bool            // auch Programm-, Projekt- und DVD-Ordner
@@ -219,6 +221,10 @@ type sortFound struct {
 	over     int // überschreibt die vorhandene
 	undated  int
 	other    int // unbekannte Art, bleibt liegen
+	off      int // abgewählte Art, bleibt liegen
+	ollama   int // Modelle, die Verschieben auslässt
+	mail     int // Postfächer, die Verschieben auslässt
+	drivers  int // Treiber, die Verschieben auslässt
 	sysDirs  int // Ordner des Betriebssystems, ausgelassen
 	sysName  []string
 	system   int // Systemdateien
@@ -293,13 +299,16 @@ func (a *app) organizeFrom(src []source) {
 	}
 	noProto := a.cfg.NoProto
 	job := sortJob{target: sortTarget(src, other), same: a.cfg.SortSame}
-	c, kind := a.cfg.SortLast, 0
+	c := a.cfg.SortLast
 	if !a.cfg.SortYear { // „Art / Jahr“ steht jetzt an erster Stelle
 		if a.cfg.SortYear = true; c.Way == byKind && c.Preset == 1 {
 			c.Preset = 0
 		}
 	}
 	c.check()
+	if c.Way != byTags && !a.sortForm(&c.Other) {
+		return
+	}
 	fs := []field{
 		{"Ziel", func() string { return tail(job.target, 34) }, func(int) {
 			if v, ok := a.input(title, "Einsortieren nach (Ordner wird angelegt):", job.target); ok && strings.TrimSpace(v) != "" {
@@ -335,8 +344,12 @@ func (a *app) organizeFrom(src []source) {
 			return musicPresets[c.Music-1].name
 		}, func(d int) { c.Music = (c.Music + d + len(musicPresets) + 1) % (len(musicPresets) + 1) },
 			"Nur bei „Art und Aufnahmedatum“: Musik mit Tags bekommt im Ordner „Audio“ eine eigene Ordnung, zum Beispiel nach Genre. Alles andere geht weiter nach Datum."},
-		{"Dateityp", func() string { return mediaKinds[kind].name }, func(d int) { kind = (kind + d + len(mediaKinds)) % len(mediaKinds) },
-			"Nur Dateien dieses Typs einsortieren. Bei Musik-Tags sind es immer Audiodateien.\nDisk-Images: ISO, IMG, BIN/CUE, CloneCD, NRG, MDF und viele andere. Virtuelle Rechner: VirtualBox, VMware, Hyper-V, QEMU. Was aus mehreren Dateien besteht, bekommt einen eigenen Ordner und bleibt zusammen.\n⚠ Verschobene virtuelle Rechner muss man in ihrem Programm neu hinzufügen."},
+		{"Was soll mit?", func() string {
+			if c.Way == byTags {
+				return "Audiodateien"
+			}
+			return sortOffText(a.cfg.sortOffNow())
+		}, func(int) { a.sortForm(&c.Other) }, "Öffnet noch einmal die Liste der Dateiarten. Bei Musik-Tags sind es immer Audiodateien."},
 		{"Nach Herkunft trennen", func() string { return catText[c.Cat] }, func(d int) { c.Cat = (c.Cat + d + len(catText)) % len(catText) },
 			"In jeder Art: Im Ordner Bilder entstehen Kamera-Bilder, WhatsApp-Bilder, Download-Bilder, KI-Bilder, Screenshots und Sonstige Bilder. Ebenso bei Videos, Audio, Dokumenten, PDFs und Archiven.\nWhatsApp & Co. ganz extra: Es entsteht ein Ordner WhatsApp, darin Bilder, Videos, Sprachnachrichten, Dokumente und Chat-Sicherungen. Ebenso für Telegram, Signal, Facebook, Instagram, TikTok und Snapchat. Medusa erkennt sie am Ordner- und Dateinamen. Gilt für „Art und Aufnahmedatum“."},
 		{"Kleine Dateien", func() string {
@@ -351,12 +364,6 @@ func (a *app) organizeFrom(src []source) {
 			}
 			return "ganz lassen"
 		}, func(int) { c.Whole = !c.Whole }, "Ordner, die zusammengehören: installierte Programme und Spiele, Programmier-Projekte, DVD- und Blu-ray-Ordner. Windows-Ordner und Systemdateien bleiben immer liegen.\n⚠ Mit „auch sortieren“ und „verschieben“ laufen diese Programme danach nicht mehr."},
-		{"Unbekannte Dateien", func() string {
-			if c.Other {
-				return "in den Ordner „" + sortOther + "“"
-			}
-			return "liegen lassen"
-		}, func(int) { c.Other = !c.Other }, "Dateiarten, die Medusa nicht zuordnen kann, etwa Spielstände oder einzelne Programme. Gilt für „Art und Aufnahmedatum“."},
 		sameField(&job.same),
 		protoField(&noProto),
 		{"Aktion", func() string {
@@ -421,14 +428,18 @@ func (a *app) organizeFrom(src []source) {
 	job.taken = a.sortPending()
 	job.src, job.exts = src, map[string]bool{}
 	if job.way != byTags {
-		for _, e := range mediaKinds[kind].ext {
-			job.exts[e] = true
-		}
+		job.off = sortOffKinds(a.cfg.sortOffNow())
 	}
 	var p *plan
 	var found sortFound
-	if err := a.busy("Dateien werden gelesen", func(stop func() bool, show func(string)) (err error) {
-		p, found, err = job.plan(stop, show)
+	if err := a.busyLive("", "", 70, 3, nil, func(stop func() bool, show func(string, []string)) (err error) {
+		p, found, err = job.plan(stop, func(s string) {
+			l := strings.Split(s, "\n")
+			for i := range l {
+				l[i] = tail(l[i], 68)
+			}
+			show("Dateien werden gelesen", l)
+		})
 		return err
 	}); err != nil {
 		a.fault(err)
@@ -458,6 +469,9 @@ func (a *app) organizeFrom(src []source) {
 	}
 	if a.choose(verb, msg, false, "START", "Abbrechen") != 0 {
 		return
+	}
+	if err := putDrvTool(job.target, p); err != nil {
+		a.message(title, "Der Installer für die Treiber ließ sich nicht anlegen:\n"+err.Error())
 	}
 	if near {
 		a.recordWork(job.target)
@@ -602,8 +616,11 @@ func (f *sortFound) text() string {
 		{f.stay, "mit gleichem Namen gibt es am Ziel schon, die vorhandenen bleiben"},
 		{f.over, "ersetzen eine vorhandene Datei (wird überschrieben)"},
 		{f.undated, "ohne Datum kommen in „" + sortNoDate + "“"}, {f.small, "kleine Bilder, Videos und Audios kommen in eigene Ordner"},
-		{f.sets, "Images und virtuelle Rechner aus mehreren Dateien bekommen je einen eigenen Ordner"},
-		{f.other, "unbekannter Art (bleiben liegen)"}, {f.system, "Systemdateien ausgelassen (bleiben liegen)"},
+		{f.sets, "Images, virtuelle Rechner, Programme, Modelle, Postfächer und Treiber aus mehreren Dateien bekommen je einen eigenen Ordner"},
+		{f.ollama, "Modelle von Ollama bleiben liegen: Verschieben würde Ollama durcheinanderbringen. Mit „Kopieren“ kommen sie mit, jedes in seinem Ordner"},
+		{f.mail, "Postfächer von Mailprogrammen bleiben liegen: Nach dem Verschieben fände das Programm sie nicht mehr. Mit „Kopieren“ kommen sie mit"},
+		{f.drivers, "eingerichtete Treiber bleiben liegen, Windows braucht sie. Mit „Kopieren“ kommen sie mit"},
+		{f.off, "nicht ausgewählter Art (bleiben liegen)"}, {f.other, "unbekannter Art (bleiben liegen)"}, {f.system, "Systemdateien ausgelassen (bleiben liegen)"},
 		{f.sysDirs, "Ordner des Betriebssystems ausgelassen (" + strings.Join(f.sysName, ", ") + "). Soll einer davon doch mit, bitte allein markieren"},
 		{f.kept, "Programm-, Projekt- und DVD-Ordner bleiben ganz (" + strings.Join(f.keptName, ", ") + ")"},
 		{len(f.problems), "Ordner oder Dateien waren nicht lesbar"}} {
@@ -640,25 +657,61 @@ func splitSystem(all []source) (own, sys []source) {
 	return own, sys
 }
 
+// sortProgress: Wie weit ist das Einlesen?
+type sortProgress struct {
+	n, all int
+	start  time.Time // erst werden nur die Ordner gelesen, ab hier die Dateien
+	dir    string    // hier gerade
+	cmp    string    // diese Datei wird mit einer gleich großen verglichen
+}
+
+func (s *sortProgress) text() string {
+	if s.start.IsZero() {
+		return fmt.Sprintf("Ordner werden gelesen, %s Dateien gefunden\n%s", thousands(int64(s.all)), s.dir)
+	}
+	t := fmt.Sprintf("%s von %s Dateien (%d %%)", thousands(int64(s.n)), thousands(int64(s.all)), s.n*100/max(s.all, 1))
+	if d := time.Since(s.start); d > 15*time.Second && s.n > 100 {
+		if m := int((d * time.Duration(s.all-s.n) / time.Duration(s.n)).Minutes() + 0.5); m > 1 {
+			t += fmt.Sprintf(", noch etwa %d Minuten", m)
+		} else {
+			t += ", gleich fertig"
+		}
+	}
+	t += "\n" + s.dir
+	if s.cmp != "" {
+		t += "\nGibt es schon, vergleiche den Inhalt: " + tail(s.cmp, 28)
+	}
+	return t
+}
+
 // plan liest die Quellen und bestimmt für jede Datei ihren Platz.
 func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, error) {
 	p := &plan{keepSkips: j.log}
 	var found sortFound
-	now := time.Now()
+	begun := time.Now()
 	if j.taken == nil {
 		j.taken = map[string]fileItem{}
 	}
+	now := sortProgress{}
 	sums := map[string]string{}
 	sum := func(path string) string {
 		h, ok := sums[path]
 		if !ok {
-			show("vergleiche Inhalt: " + fit(filepath.Base(path), 40))
+			now.cmp = filepath.Base(path)
+			show(now.text())
 			h, _ = hashFile(path)
+			now.cmp = ""
 			sums[path] = h
 		}
 		return h
 	}
-	n, last := 0, now
+	last := begun
+	tell := func(dir string) {
+		if now.dir = dir; time.Since(last) > 200*time.Millisecond {
+			last = time.Now()
+			show(now.text())
+		}
+	}
 	put := func(path, dst string, in, old fs.FileInfo) {
 		it := fileItem{src: path, dst: dst, size: in.Size(), mtime: in.ModTime(), conflict: old != nil}
 		if old != nil {
@@ -720,6 +773,14 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		if j.way == byTags && !audioExt[ext] || j.way != byTags && kind == "" && !extAllowed(name, j.exts) {
 			return nil
 		}
+		rel := relOf(root, path)
+		if kind == "" {
+			kind = sortKindPC(rel)
+		}
+		if j.off[kind] {
+			found.off++
+			return nil
+		}
 		in, err := d.Info()
 		if err != nil {
 			found.problems = append(found.problems, path)
@@ -727,25 +788,18 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			return nil
 		}
 		ctx := sortCtx{mtime: in.ModTime(), base: name}
-		if n++; time.Since(last) > 200*time.Millisecond {
-			last = time.Now()
-			show(fmt.Sprintf("%s Dateien  –  %s", thousands(int64(n)), tail(filepath.Dir(path), 42)))
-		}
-		rel := relOf(root, path)
-		if ctx.kind = kind; kind == "" {
-			ctx.kind = sortKindPC(rel)
-		}
-		if ctx.kind == sortOther && len(j.exts) > 0 && inSet("."+ext) { // Images gewählt, das ist keines
+		ctx.kind = kind
+		if (ctx.kind == sortOther || ctx.kind == kindFirm) && len(j.exts) > 0 && inSet("."+ext) { // Images gewählt, das ist keines
 			return nil
 		}
-		if ctx.kind == sortOther && j.way == byKind && !j.other {
+		if ctx.kind == sortOther && (j.way == byKind || j.off != nil) && !j.other {
 			found.other++
 			p.skip(path, in.Size(), -1, stKind)
 			return nil
 		}
 		switch j.way {
 		case byKind:
-			ctx.mtime = sortDate(path, in.ModTime(), now)
+			ctx.mtime = sortDate(path, in.ModTime(), begun)
 		case byTags:
 			ctx.meta = readTags(path)
 		}
@@ -757,6 +811,9 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			if m := readTags(path); m != nil && m.Genre()+m.Artist()+m.Album() != "" {
 				ctx.meta, ctx.sub, levels = m, "", append([]string{"art"}, j.music...)
 			}
+		}
+		if j.way == byKind && (ctx.kind == kindAI || ctx.kind == kindDrv) {
+			levels = []string{"art"}
 		}
 		if small && !slices.Contains(levels, "art") {
 			levels = append(slices.Clone(levels), "klein")
@@ -837,12 +894,90 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			}
 		}
 	}
+	models := j.off != nil && !j.off[kindAI] && j.way != byTags
+	bad := func(f string) {
+		found.problems = append(found.problems, f)
+		p.skip(f, -1, -1, stLock)
+	}
+	read := map[string]bool{}
+	ollama := func(dir string) error { // die Modelle aus einer Sammlung von Ollama
+		k := strings.ToLower(filepath.Clean(dir))
+		if !models || read[k] {
+			return nil
+		}
+		read[k] = true
+		tell(dir)
+		l, err := ollamaModels(dir, stop, bad)
+		if j.move { // Ollama fände sie nicht mehr, und mehrere Modelle teilen sich Dateien
+			found.ollama += len(l)
+			return err
+		}
+		sets = append(sets, l...)
+		return err
+	}
 	src, sys := splitSystem(j.src)
 	for _, s := range sys {
 		p.skip(s.path, -1, -1, stSys)
 		if found.sysDirs++; len(found.sysName) < 4 {
 			found.sysName = append(found.sysName, filepath.Base(s.path))
 		}
+	}
+	type todo struct {
+		root, path string
+		d          fs.DirEntry
+	}
+	if models {
+		for _, d := range ollamaFar(j.src) {
+			if err := ollama(d); err != nil {
+				return nil, found, err
+			}
+		}
+	}
+	drivers := j.off != nil && !j.off[kindDrv] && j.way != byTags
+	if drivers {
+		for _, w := range winSystems(j.src) {
+			l, err := winDrivers(w, stop, tell, bad)
+			if err != nil {
+				return nil, found, err
+			}
+			if j.move { // Windows braucht sie
+				found.drivers += len(l)
+				continue
+			}
+			sets = append(sets, l...)
+		}
+	}
+	var files []todo // erst alle Ordner lesen: Dann steht fest, wie viele Dateien es sind
+	mails := j.off != nil && !j.off[kindMail] && j.way != byTags
+	mail := func(dir, name string, how int) error { // ein Mailprogramm im Benutzerordner
+		k := strings.ToLower(dir)
+		if read[k] {
+			return nil
+		}
+		read[k] = true
+		tell(dir)
+		s, err := wholeDir(kindMail, dir, dir, stop, bad)
+		if err != nil {
+			return err
+		}
+		if s.parts = slices.DeleteFunc(s.parts, func(p sortPart) bool {
+			return mailLock(p) || how == mailFiles && !mailExt[strings.ToLower(filepath.Ext(p.path))]
+		}); len(s.parts) == 0 {
+			return nil
+		}
+		if j.move {
+			found.mail++
+			return nil
+		}
+		if s.name = name; how == mailFiles {
+			for _, x := range s.parts {
+				files = append(files, todo{dir, x.path, x.d})
+				now.all++
+			}
+			return nil
+		}
+		sets = append(sets, s)
+		return nil
 	}
 	for _, s := range src {
 		root := filepath.Clean(s.path)
@@ -872,22 +1007,55 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				return nil
 			}
 			if d.IsDir() {
+				tell(path)
+				if fp != base && ollamaHome(d.Name()) {
+					if m := filepath.Join(path, "models"); exists(filepath.Join(m, "manifests")) {
+						return cmp.Or(ollama(m), fs.SkipDir)
+					}
+					return fs.SkipDir
+				}
 				if fp != base && (mediaSkipDir(root, filepath.Dir(path), d.Name(), wide) || strings.HasPrefix(d.Name(), "~medusa-") ||
 					samePath(path, j.target)) { // was schon im Ziel liegt, ist sortiert
 					return fs.SkipDir
 				}
-				keep := ""
+				names := sync.OnceValue(func() []string { return dirNames(path) })
+				if isOllama(names()) {
+					return cmp.Or(ollama(path), fs.SkipDir)
+				}
+				if isBlobs(names()) { // allein ausgewählt: Die Listen liegen daneben
+					if up := filepath.Dir(path); exists(filepath.Join(up, "manifests")) {
+						path = up
+					}
+					return cmp.Or(ollama(path), fs.SkipDir)
+				}
+				if mails {
+					if err := mailAt(path, names(), mail); err != nil {
+						return err
+					}
+				}
+				keep, kind := "", kindVM
 				if fp != base {
-					keep = keepDir(path)
+					keep = keepNames(path, names)
+				}
+				if keep != keepVM {
+					if drivers && keep != keepProj && isDriverDir(path, names(), 2) {
+						keep, kind = keepVM, kindDrv
+					} else if mails && (isMailProfile(names()) || isMailDir(names())) {
+						keep, kind = keepVM, kindMail
+					} else if models && isModelDir(names()) {
+						keep, kind = keepVM, kindAI
+					} else if keep != keepProj && j.off != nil && !j.off[kindPort] && isPortable(path, names()) {
+						keep, kind = keepVM, kindPort
+					}
 				}
 				if keep == keepVM {
 					if j.way == byTags {
 						return fs.SkipDir
 					}
-					s, err := vmDir(root, path, stop, func(f string) {
-						found.problems = append(found.problems, f)
-						p.skip(f, -1, -1, stLock)
-					})
+					s, err := wholeDir(kind, root, path, stop, bad)
+					if kind == kindMail {
+						s.parts = slices.DeleteFunc(s.parts, mailLock)
+					}
 					if err == nil && len(s.parts) > 0 && s.allowed(j.exts) {
 						sets = append(sets, s)
 					}
@@ -911,11 +1079,25 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 					return nil
 				}
 			}
-			return add(root, path, d, "")
+			files = append(files, todo{root, path, d})
+			now.all++
+			return nil
 		})
 		if err != nil {
 			return nil, found, err
 		}
+	}
+	now.start = time.Now()
+	for i, f := range files {
+		if stop() {
+			return nil, found, errCancelled
+		}
+		now.n = i
+		tell(filepath.Dir(f.path))
+		if err := add(f.root, f.path, f.d, ""); err != nil {
+			return nil, found, err
+		}
+		files[i] = todo{}
 	}
 	if len(parts)+len(sets) == 0 {
 		return p, found, nil
@@ -945,22 +1127,30 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				if s.kind != "" && !s.allowed(j.exts) {
 					continue
 				}
-				if err := add(x.root, x.path, x.d, s.kind); err != nil {
+				kind := s.kind
+				if kind == "" && biosImage(x.path, x.in.Size()) {
+					kind = kindFirm
+				}
+				if err := add(x.root, x.path, x.d, kind); err != nil {
 					return nil, found, err
 				}
 			}
 			continue
 		}
-		if !s.allowed(j.exts) {
+		if !s.allowed(j.exts) || j.off[s.kind] {
+			found.off += len(s.parts)
 			continue
 		}
 		m := s.main()
 		ctx := sortCtx{mtime: m.in.ModTime(), base: s.name, kind: s.kind}
 		if j.way == byKind {
-			ctx.mtime = sortDate(m.path, m.in.ModTime(), now)
+			ctx.mtime = sortDate(m.path, m.in.ModTime(), begun)
 			ctx.top, ctx.sub, _ = j.group(relOf(m.root, m.path), m.path, s.kind, m.in.Size())
 		}
 		dir, noDate := place(ctx, j.levels)
+		if s.kind == kindPort || s.kind == kindAI || s.kind == kindMail || s.kind == kindDrv { // die sucht man nach Namen, nicht nach Jahr
+			dir, noDate = filepath.Join(j.target, s.kind, s.sub), false
+		}
 		look := func(x sortPart, dst string) (int, error) {
 			if samePath(x.path, dst) {
 				return setHere, nil
@@ -978,6 +1168,9 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				return setFree, nil
 			}
 			if size == x.in.Size() {
+				if s.ollama && strings.HasPrefix(filepath.Base(x.to), "sha256-") {
+					return setTwin, nil // der Name ist die Prüfsumme, viele Gigabyte noch einmal zu lesen lohnt nicht
+				}
 				if h := sum(x.path); h != "" && h == sum(there) {
 					return setTwin, nil
 				}

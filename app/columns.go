@@ -20,7 +20,7 @@ type colDef struct {
 	w          int // Vorgabe; „Name“ bekommt immer den Rest
 }
 
-var colDefs = [5]colDef{{"name", "Name", 0}, {"ext", "Typ", 6}, {"size", "Größe", 12}, {"time", "Datum", 8}, {"clock", "Zeit", 8}}
+var colDefs = [5]colDef{{"name", "Name", 0}, {"ext", "Typ", 4}, {"size", "Größe", 12}, {"time", "Datum", 8}, {"clock", "Zeit", 8}}
 
 const (
 	nameMin  = 8
@@ -127,6 +127,7 @@ func (a *app) colMenu(i, x, y int) {
 			a.cfg.ColHide[i][k+1] = !a.cfg.ColHide[i][k+1]
 		case k == 5:
 			a.cfg.ColHide[i], a.cfg.ColW[i], a.cfg.ColOrder[i] = [5]bool{}, [5]int{}, [5]int{}
+			a.p[i].extHand = ""
 		}
 		a.cfg.save()
 		if k < 0 || k == 5 { // sonst offen lassen, falls noch mehr umgeschaltet wird
@@ -144,7 +145,11 @@ func (a *app) columns(i int) (c []colPos) {
 	x, w := a.panelX(i)
 	ids := a.cfg.colShown(i)
 	x++
-	for k, cw := range colLayout(ids, a.cfg.ColW[i], w-2) {
+	set := a.cfg.ColW[i]
+	if n := p.extWidth(); n > colDefs[1].w && p.extHand != p.path { // nur in diesem Ordner breiter
+		set[1] = max(set[1], n)
+	}
+	for k, cw := range colLayout(ids, set, w-2) {
 		base := colDefs[ids[k]].w
 		if ids[k] == 0 {
 			base = a.nameBase(i, ids)
@@ -161,18 +166,14 @@ func (p *panel) fitCols(cols []colPos) {
 	if !slices.ContainsFunc(cols, func(c colPos) bool { return c.id != 0 && c.v > c.w }) {
 		return
 	}
-	size, ext, big := 0, 0, int64(0)
+	size, big := 0, int64(0)
 	for i := range p.entries {
 		e := &p.entries[i]
 		if e.up || e.quick || e.dir && e.size < 0 {
 			size = max(size, runewidth.StringWidth(e.sizeText()))
 			continue
 		}
-		if big = max(big, e.size); !e.dir {
-			if k := strings.LastIndexByte(e.name, '.'); k >= 0 && len(e.name)-k-1 > ext {
-				ext = max(ext, runewidth.StringWidth(e.name[k+1:]))
-			}
-		}
+		big = max(big, e.size)
 	}
 	size = max(size, len(thousands(big)))
 	if big >= 1e9 { // ab da wechselt die Schreibweise, davor ist sie am längsten
@@ -180,11 +181,35 @@ func (p *panel) fitCols(cols []colPos) {
 	}
 	for i := range cols {
 		c := &cols[i]
-		need := map[string]int{"ext": ext, "size": size, "time": len("02.01.06"), "clock": len("15:04:05")}[colDefs[c.id].key]
+		need := map[string]int{"ext": colDefs[1].w, "size": size, "time": len("02.01.06"), "clock": len("15:04:05")}[colDefs[c.id].key]
 		if c.id != 0 {
 			c.v = max(c.w, min(c.v, need))
 		}
 	}
+}
+
+const extMax = 8 // breiter wird die Spalte „Typ“ nicht von selbst, längere Endungen werden gestaucht
+
+// extWidth: Platz für die Endungen in diesem Ordner, meist reichen vier Zeichen.
+func (p *panel) extWidth() int {
+	if len(p.entries) == 0 {
+		return colDefs[1].w
+	}
+	if p.extOf == &p.entries[0] && p.extN == len(p.entries) {
+		return p.extW
+	}
+	p.extW, p.extOf, p.extN = colDefs[1].w, &p.entries[0], len(p.entries)
+	for i := range p.entries {
+		e := &p.entries[i]
+		k := strings.LastIndexByte(e.name, '.')
+		if n := len(e.name) - k - 1; k < 0 || e.dir || n <= p.extW || n > extMax*squeezeMax/10 {
+			continue // ganz lange sind keine Endungen, eher ein Punkt mitten im Namen
+		}
+		if x := e.name[k+1:]; !strings.Contains(x, " ") {
+			p.extW = min(max(p.extW, runewidth.StringWidth(x)), extMax)
+		}
+	}
+	return p.extW
 }
 
 // nameBase: Breite der Namensspalte in der Grundstellung (Fenster gleich breit,
@@ -325,7 +350,7 @@ func (a *app) dragStart(x, y int) (done bool) {
 			if kind == dragSplit {
 				a.cfg.Split = 0
 			} else {
-				a.cfg.ColW[i] = [5]int{}
+				a.cfg.ColW[i], a.p[i].extHand = [5]int{}, ""
 			}
 			a.gripTime = time.Time{}
 			a.cfg.save()
@@ -372,6 +397,12 @@ func (a *app) dragMove(x int) {
 	case dragLine:
 		ids := a.cfg.colShown(d.i)
 		for k, w := range colDrag(ids, d.w, d.j, x-d.x) {
+			if ids[k] == 1 {
+				if w == d.w[k] { // nur für diesen Ordner breiter: nicht als Einstellung merken
+					continue
+				}
+				a.p[d.i].extHand = a.p[d.i].path
+			}
 			if ids[k] != 0 {
 				a.cfg.ColW[d.i][ids[k]] = w
 			}
@@ -452,7 +483,11 @@ func (a *app) drawEntry(p *panel, k int, cols []colPos, y int, fg, bg, line tcl.
 		case "name":
 			a.nameCell(p, k, c.x, y, c.w, c.v, fg, bg)
 		case "ext":
-			a.cell(c.x, y, c.w, c.v, extText(e), -1, fg, bg)
+			t, v := extText(e), c.v
+			if n := runewidth.StringWidth(t); n > v { // selten (torrent, blend): nur diese Zeile kleiner
+				v = max(v, squeeze(c.w, n))
+			}
+			a.cell(c.x, y, c.w, v, t, -1, fg, bg)
 		case "size":
 			a.cell(c.x, y, c.w, c.v, e.sizeText(), 1, fg, bg)
 		case "time", "clock":

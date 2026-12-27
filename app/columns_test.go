@@ -18,7 +18,7 @@ func sumInts(w []int) (n int) {
 
 func TestColLayout(t *testing.T) {
 	all := []int{0, 1, 2, 3, 4}
-	if w := colLayout(all, [5]int{}, 50); !slices.Equal(w, []int{12, 6, 12, 8, 8}) {
+	if w := colLayout(all, [5]int{}, 50); !slices.Equal(w, []int{14, 4, 12, 8, 8}) {
 		t.Error("Vorgabe", w)
 	}
 	if w := colLayout([]int{0}, [5]int{}, 50); !slices.Equal(w, []int{50}) {
@@ -213,9 +213,59 @@ func TestRunOffset(t *testing.T) {
 // Schmaler gezogen: Erst verschwindet der leere Platz, dann wird die Schrift kleiner.
 func TestFitCols(t *testing.T) {
 	p := &panel{entries: []entry{{name: "..", up: true, dir: true}, {name: "a.jpg", size: 33_001}, {name: "b.pdf", size: 1_234_567}}}
-	c := []colPos{{0, 1, 20, 30}, {2, 22, 10, 16}, {2, 22, 6, 15}, {1, 40, 3, 7}}
+	c := []colPos{{0, 1, 20, 30}, {2, 22, 10, 16}, {2, 22, 6, 15}, {1, 40, 3, 4}}
 	p.fitCols(c)
-	if c[0].v != 30 || c[1].v != 10 || c[2].v != 9 || c[3].v != 3 {
+	if c[0].v != 30 || c[1].v != 10 || c[2].v != 9 || c[3].v != 4 {
 		t.Error(c)
+	}
+}
+
+// Die Spalte „Typ“ richtet sich nach den Endungen im Ordner.
+func TestExtWidth(t *testing.T) {
+	for want, l := range map[int][]string{4: {"a.jpg", "Rechnung 1.2 final", "ordner"}, 5: {"a.jpg", "teil.gcode"}, 7: {"x.torrent", "a.blend"}, 8: {"film.crdownload"}} {
+		a := &app{w: 200, h: 40}
+		p := &panel{path: "/x"}
+		for _, n := range l {
+			p.entries = append(p.entries, entry{name: n})
+		}
+		a.p = [2]*panel{p, {path: "/x"}}
+		if c := a.columns(0); c[1].id != 1 || c[1].w != want {
+			t.Error(l, c, want)
+		}
+		if c := a.columns(1); c[1].w != 4 {
+			t.Error("leerer Ordner", c)
+		}
+		low := 3 // von Hand schmaler: gilt überall, wo es reicht
+		if want > 4 {
+			low = want
+		}
+		if a.cfg.ColW[0][1] = 3; a.columns(0)[1].w != low {
+			t.Error("Einstellung", a.columns(0))
+		}
+	}
+	// Im Ordner selbst verstellt: Das gilt, anderswo wird wieder angepasst.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := &app{w: 200, h: 40, queueRow: -1}
+	p := &panel{path: "/x", entries: []entry{{name: "x.torrent"}}}
+	a.p = [2]*panel{p, {path: "/x"}}
+	c := a.columns(0)
+	drag := func(j, by int) {
+		a.dragStart(c[j].x+c[j].w, 2)
+		a.dragMove(c[j].x + c[j].w + by)
+		a.dragEnd()
+	}
+	if drag(2, 2); a.cfg.ColW[0][1] != 0 || a.columns(0)[1].w != 7 {
+		t.Error("andere Spalte gezogen", a.cfg.ColW[0], a.columns(0))
+	}
+	c = a.columns(0)
+	if drag(1, -2); a.columns(0)[1].w != 5 || a.cfg.ColW[0][1] != 5 {
+		t.Error("selbst gezogen", a.cfg.ColW[0], a.columns(0))
+	}
+	if p.path, p.entries = "/y", []entry{{name: "a.jpg"}}; a.columns(0)[1].w != 5 {
+		t.Error("nächster Ordner", a.columns(0))
+	}
+	if p.path, p.entries = "/z", []entry{{name: "b.torrent"}}; a.columns(0)[1].w != 7 {
+		t.Error("wieder lange Endungen", a.columns(0))
 	}
 }
