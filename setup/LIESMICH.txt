@@ -114,7 +114,7 @@ SPEZIALFUNKTIONEN
     Häkchen „Immer so“ merkt sich Medusa die Auswahl und fragt nicht mehr. Zurückstellen: Medusa-Menü (F2), „Beim Löschen“.
   • Medusa-Gesicht im Hintergrund, abschaltbar im Medusa-Menü (F2). Der Regler
     „Gesicht“ (Maus unten rechts) stellt es vor, zwischen oder hinter die
-    Tentakel.
+    Tentakel. Solange Medusa kopiert, tritt es vor und die Augen pulsieren blau.
   • Große Symbole (Strg+P): Der Regler unter den Symbolen ändert ihre
     Größe, das Scrollrad blättert (mit Strg ändert es auch die Größe).
   • Voransicht vergrößern: Scrollrad, solange sie offen ist. Bei Dokumenten

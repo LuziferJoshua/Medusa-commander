@@ -61,6 +61,9 @@ type game struct {
 	spdDrag                bool
 	faceFrac               float64 // Gesicht-Regler: 0 = hinter allen Tentakeln, 1 = davor
 	faceDrag               bool
+	faceWork               float64 // 0..1: Medusa arbeitet, das Gesicht tritt vor und die Augen leuchten
+	eyeT                   float64 // Takt des Leuchtens in Sekunden
+	eyeGlow                *ebiten.Image
 	trackX, trackY, trackW float64
 	trackX2, trackY2       float64
 	trackY3, trackY4       float64
@@ -120,6 +123,15 @@ func (g *game) Update() error {
 	if g.dragging() {
 		g.liveUntil = now.Add(1200 * time.Millisecond) // Standbild: kurz live laufen lassen, dann neu aufnehmen
 	}
+	work := 0.0
+	if app.Active() > 0 && bgq != app.BgStill {
+		work = 1
+	}
+	g.faceWork += (work - g.faceWork) * math.Min(1, dt*1.2)
+	if bgq == app.BgStill { // ins Standbild kommt es ruhig
+		g.faceWork = 0
+	}
+	g.eyeT += dt
 	if g.nest != nil {
 		target := 0.35
 		if app.Active() > 0 {

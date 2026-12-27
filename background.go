@@ -31,7 +31,7 @@ func (g *game) drawBackground(screen *ebiten.Image, q, sw, sh int) {
 	face := app.BgFace()
 	draw := func(dst *ebiten.Image) {
 		if face {
-			g.nest.draw(dst, whiteImg, g.faceFrac, func() { g.drawFace(dst) })
+			g.nest.draw(dst, whiteImg, min(1, g.faceFrac+0.12*g.faceWork), func() { g.drawFace(dst) })
 		} else {
 			g.nest.draw(dst, whiteImg, 0, nil)
 		}
