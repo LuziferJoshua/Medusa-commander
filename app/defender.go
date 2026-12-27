@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -79,6 +80,9 @@ func powershell(script string) error {
 }
 
 func defenderPresent() bool {
+	if slowEdition {
+		return false
+	}
 	return powershell("if (Get-Command Add-MpPreference -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }") == nil
 }
 
@@ -95,7 +99,7 @@ func powershellOut(script string) (string, error) {
 // Manipulationsschutz Medusas Ausschlüsse).
 func defenderStatus() defenderInfo {
 	info := defenderInfo{present: defenderPresent(), admin: isAdmin()}
-	if !info.present {
+	if slowEdition || !info.present {
 		return info
 	}
 	if out, err := powershellOut(`$s=Get-MpComputerStatus; 'RT='+$s.RealTimeProtectionEnabled; 'TP='+$s.IsTamperProtected`); err == nil {
@@ -124,6 +128,9 @@ func defenderStatus() defenderInfo {
 // wieder entfernen, sonst löschte es fremde Ausnahmen. Danach wird nachgelesen, denn
 // der Manipulationsschutz kann das Eintragen still blockieren (missing).
 func addExclusions(paths, procs []string) (newPaths, newProcs, missing []string, err error) {
+	if slowEdition {
+		return nil, nil, nil, errors.New("in der Slow-Version nicht enthalten")
+	}
 	out, err := powershellOut(addScript(paths, procs))
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%s", strings.TrimSpace(out))

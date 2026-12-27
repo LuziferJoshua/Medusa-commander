@@ -71,7 +71,7 @@ func (a *app) runQueue() {
 			j.spinFn = func() error { return spinDrive(dst) }
 		}
 		var restore func()
-		if a.cfg.Defender && defenderPresent() {
+		if !slowEdition && a.cfg.Defender && defenderPresent() {
 			var ps []string
 			a.jobsMu.Lock()
 			for _, x := range a.jobs { // gleich für alle wartenden Aufträge: nur einmal umschalten

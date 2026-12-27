@@ -195,6 +195,9 @@ func defVerdict(rows []defRow, blocked bool) string {
 
 // defenderTest: Medusa-Menü › Windows-Defender testen.
 func (a *app) defenderTest() {
+	if slowEdition {
+		return
+	}
 	const title = "Windows-Defender testen"
 	if !defenderPresent() && os.Getenv("MEDUSA_FAKECPU") == "" {
 		a.message(title, "Auf diesem PC ist der Windows-Defender nicht aktiv, oder es läuft ein\nanderes Schutzprogramm.")

@@ -19,6 +19,7 @@ Medusa ist ein Dateimanager für Windows im Stil des Norton Commander. Gebaut is
 
 Das Setup liegt unter **[Releases](../../releases)**: ZIP laden, entpacken, `Medusa-Setup-….exe` starten.
 
+- **Zwei Fassungen:** Die **Fast-Version** enthält die abschaltbare Defender-Beschleunigung, Microsoft Defender meldet sie derzeit (vermutlich ein Fehlalarm). Die **Slow-Version** (Dateiname mit „Slow“) ist dasselbe Programm ohne diese Funktion.
 - Das Setup ist nicht signiert. Windows SmartScreen kann deshalb warnen. Die SHA-256-Prüfsumme steht bei jedem Release.
 - `adb` für Android-Handys ist enthalten.
 
@@ -128,7 +129,7 @@ Du brauchst Go 1.27, NSIS, 7-Zip und eine Bash-Umgebung unter Linux.
 GOOS=windows GOARCH=amd64 go build -ldflags "-H=windowsgui -s -w" -o MedusaCommander2.exe .
 ```
 
-`build.sh` baut zusätzlich das Setup. Dafür müssen `adb.exe`, `AdbWinApi.dll` und `AdbWinUsbApi.dll` aus Googles [Platform-Tools](https://developer.android.com/tools/releases/platform-tools) in `setup/adb35` (Fassung 35.0.2, mit `NOTICE.txt`) und `setup/platform-tools` (neueste Fassung) liegen.
+`build.sh` baut zusätzlich das Setup. Mit `SLOW=1 bash build.sh` entsteht die Slow-Version (Go-Tag `slow`). Dafür müssen `adb.exe`, `AdbWinApi.dll` und `AdbWinUsbApi.dll` aus Googles [Platform-Tools](https://developer.android.com/tools/releases/platform-tools) in `setup/adb35` (Fassung 35.0.2, mit `NOTICE.txt`) und `setup/platform-tools` (neueste Fassung) liegen.
 
 ## Lizenz
 

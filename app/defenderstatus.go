@@ -1,7 +1,7 @@
 package app
 
-// defenderInfo fasst zusammen, ob Medusa beim Kopieren „unterm Radar" arbeiten
-// kann: Echtzeitschutz an? Manipulationsschutz an (blockiert Ausschlüsse)?
+// defenderInfo fasst zusammen, ob Medusas Ausnahmen beim Kopieren wirken
+// können: Echtzeitschutz an? Manipulationsschutz an (blockiert Ausschlüsse)?
 // Adminrechte? Und greift ein Test-Ausschluss wirklich?
 type defenderInfo struct {
 	present   bool
@@ -14,6 +14,9 @@ type defenderInfo struct {
 // defenderStatusView zeigt den Defender-Status und – wichtig – ob Medusas
 // Ausschlüsse tatsächlich greifen, mit klarer Handlungsempfehlung.
 func (a *app) defenderStatusView() {
+	if slowEdition {
+		return
+	}
 	var s defenderInfo
 	a.busy("Windows-Defender", func(_ func() bool, show func(string)) error {
 		show("Status wird gelesen ...")
@@ -34,7 +37,7 @@ func (a *app) defenderStatusView() {
 	body := "Echtzeitschutz:             " + yn(s.realtime, "AN", "aus") + "\n" +
 		"Manipulationsschutz:        " + yn(s.tamper, "AN  (blockiert Ausschlüsse!)", "aus") + "\n" +
 		"Medusa als Administrator:   " + yn(s.admin, "ja", "NEIN") + "\n" +
-		"Medusa-Ausschluss greift:   " + yn(s.exclWorks, "JA – arbeitet unterm Radar", "NEIN") + "\n\n"
+		"Medusa-Ausschluss greift:   " + yn(s.exclWorks, "JA – Medusas Kopien werden nicht mitgeprüft", "NEIN") + "\n\n"
 	switch {
 	case !s.admin:
 		body += "➜ Ohne Adminrechte kann Medusa keine Ausschlüsse setzen.\n" +

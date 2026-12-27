@@ -661,7 +661,7 @@ func buildReport(j *job, skipped int, label string) jobReport {
 	if errors.Is(j.fatal, errSourceGone) {
 		t += "\n\n⚠ Mehrere Quelldateien wurden WÄHREND des Kopierens entfernt – sehr wahrscheinlich\n" +
 			"vom Virenschutz. Vorgang angehalten, um die Quelle nicht weiter zu gefährden.\n" +
-			"Prüfe: Befehle › „Windows-Defender: Status prüfen“."
+			"Prüfe den Schutzverlauf in der Windows-Sicherheit."
 	}
 	lines := append(append(append([]string{title, t, ""}, j.errs...), j.plan.problems...), j.events...)
 	log := filepath.Join(appDir(), "letzte-kopie.txt")
@@ -972,6 +972,9 @@ func (a *app) benchAll(title string, targets []string, long, full bool) {
 // defenderSetup schaltet die Defender-Umgehung ein. Das Eintragen der Ausnahmen
 // braucht Adminrechte; ohne sie bietet Medusa den Neustart als Administrator an.
 func (a *app) defenderSetup() {
+	if slowEdition {
+		return
+	}
 	if !defenderPresent() {
 		if a.cfg.Defender {
 			a.cfg.Defender = false
@@ -1093,8 +1096,9 @@ func (a *app) welcome() {
 		"Cache-Einbruch, der den Windows-Explorer ausbremst – oft ein Vielfaches schneller.\n\n" +
 		"Tipp: Bedienung wie beim Norton Commander. Tab wechselt die Spalte, F5 kopiert,\n" +
 		"F2 öffnet das Medusa-Menü. Doppelklick oder Enter öffnet Ordner.\n\n" +
-		"Damit Medusa das Beste aus jeder Platte holt, misst es einmalig Tempo und\n" +
-		"Belastbarkeit und kann den Windows-Defender beim Kopieren beschleunigen.\n\n" +
+		"Damit Medusa das Beste aus jeder Platte holt, misst es einmalig Tempo und\n" + map[bool]string{
+		false: "Belastbarkeit und kann den Windows-Defender beim Kopieren beschleunigen.\n\n",
+		true:  "Belastbarkeit.\n\n"}[slowEdition] +
 		"Jetzt optimieren? (dauert je Platte 1–2 Minuten, hinterlässt keine Testdateien)"
 	if a.choose("Willkommen bei Medusa Commander  ·  "+credit, tip, false, "Jetzt optimieren", "Später") != 0 {
 		return

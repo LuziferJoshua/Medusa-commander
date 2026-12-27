@@ -445,7 +445,7 @@ func (a *app) attributes(p *panel) {
 	if len(fail) > 0 {
 		msg := fmt.Sprintf("%d Einträge ließen sich nicht ändern (Rechte fehlen).", len(fail))
 		if !isAdmin() {
-			msg += "\nTipp: Medusa als Administrator starten (F2 → Windows-Defender bietet den Neustart)."
+			msg += "\nTipp: Medusa als Administrator starten (Rechtsklick auf das Symbol)."
 		}
 		a.message("Attribute", msg)
 	}

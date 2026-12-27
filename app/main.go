@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -182,6 +183,9 @@ func Run(s tcl.Screen) {
 		if arg == "/defender" {
 			a.cfg.Defender = true // nach Neustart als Administrator
 		}
+	}
+	if slowEdition {
+		a.cfg.Defender = false
 	}
 	go a.startDefender(a.cfg.Defender, a.cfg.DefenderSeen)
 	if h := os.Getenv("MEDUSA_FAKEHOVER"); h != "" { // nur für Screenshots
@@ -1438,6 +1442,7 @@ func (a *app) menu(at int) {
 		{"Geschwindigkeit hochrechnen ...", "", a.speedEstimate},
 		{"Fenster tauschen", "Strg+U", a.press(tcl.KeyCtrlU, 0)}, {"Fenster aus/ein", "Strg+O", a.press(tcl.KeyCtrlO, 0)},
 	}, a.medusaItems(), side(1)}
+	menus[2] = forEdition(menus[2])
 	sel := 0
 	prevBtn := tcl.Button1 | tcl.ButtonSecondary | tcl.ButtonMiddle // offnender Klick zählt nicht
 	nameLo := make([]int, len(names))
@@ -1530,7 +1535,7 @@ func (a *app) menu(at int) {
 }
 
 func (a *app) medusaItems() []item {
-	return []item{
+	return forEdition([]item{
 		{"Autotest: Laufwerk kalibrieren", "", func() { a.runBench(false) }},
 		{"Dauertest: Cache-Einbruch messen", "", func() { a.runBench(true) }},
 		{"Vollständiger Test (Auto + Dauer): dieses oder alle Laufwerke ...", "", a.runBenchFull},
@@ -1558,7 +1563,7 @@ func (a *app) medusaItems() []item {
 		{"Duplikate finden (Datenquellen vergleichen) ...", "", a.dupeFind},
 		{"Dateien sortieren ...", "", a.organize},
 		{"Geschwindigkeit hochrechnen (Explorer-Vergleich) ...", "", a.speedEstimate},
-	}
+	})
 }
 
 func (a *app) medusaMenu() {
@@ -1592,10 +1597,21 @@ func (a *app) showDisk() {
 // build setzt build.sh (deutsche Zeit) – derselbe Stand, den das Setup zeigt.
 var build string
 
+// forEdition nimmt in der Slow-Version die Defender-Punkte aus einem Menü.
+func forEdition(l []item) []item {
+	if !slowEdition {
+		return l
+	}
+	return slices.DeleteFunc(l, func(i item) bool { return strings.HasPrefix(i.text, "Windows-Defender") })
+}
+
 // BuildStamp: wann diese Medusa gebaut wurde.
 func BuildStamp() string {
 	if build == "" {
 		return "unbekannt"
+	}
+	if slowEdition {
+		return build + " Slow"
 	}
 	return build
 }

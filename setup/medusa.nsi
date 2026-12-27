@@ -44,7 +44,11 @@ SetCompressor /SOLID lzma
 VIProductVersion "2.0.0.0"
 !macro VI LANG
   VIAddVersionKey /LANG=${LANG} "ProductName" "${APP}"
+!ifdef SLOW
+  VIAddVersionKey /LANG=${LANG} "FileDescription" "${APP} ${VER} Setup (Slow)"
+!else
   VIAddVersionKey /LANG=${LANG} "FileDescription" "${APP} ${VER} Setup"
+!endif
   VIAddVersionKey /LANG=${LANG} "CompanyName" "${PUB}"
   VIAddVersionKey /LANG=${LANG} "LegalCopyright" "© 2026 ${PUB}, MIT-Lizenz"
   VIAddVersionKey /LANG=${LANG} "FileVersion" "2.0.0.0"
@@ -130,6 +134,13 @@ Section "Medusa Commander (erforderlich)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   Call StopInstProcs
+!ifdef SLOW
+  ; Slow-Version über einer schnellen: deren Defender-Ausnahmen zurücknehmen
+  IfFileExists "$INSTDIR\${EXE}" 0 noexcl
+  nsExec::Exec '${PS} "Remove-MpPreference -ExclusionPath $\'$INSTDIR$\'; Remove-MpPreference -ExclusionProcess $\'$INSTDIR\${EXE}$\'"'
+  Pop $0
+  noexcl:
+!endif
   File "${EXE}"
   File "LIESMICH.txt"
   File "Daten-von-defekten-Geraeten-retten.txt"
@@ -180,10 +191,12 @@ Section "Explorer-Rechtsklick-Einträge (Medusa)" SecCtx
   ExecWait '"$INSTDIR\${EXE}" --register-explorer'
 SectionEnd
 
+!ifndef SLOW
 Section /o "Windows-Defender-Ausnahme setzen (schneller beim Kopieren)" SecDef
   nsExec::Exec '${PS} "Add-MpPreference -ExclusionPath $\'$INSTDIR$\'"'
   Pop $0
 SectionEnd
+!endif
 
 ; Beschreibungen der Komponenten
 LangString DESC_Main ${LANG_GERMAN} "Das Programm, adb (platform-tools) und die Dokumentation."
@@ -201,7 +214,9 @@ LangString DESC_Def  ${LANG_ENGLISH} "Add the program folder as a Defender exclu
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} $(DESC_Desk)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAuto} $(DESC_Auto)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCtx}  $(DESC_Ctx)
+!ifndef SLOW
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDef}  $(DESC_Def)
+!endif
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; -------------------------------------------------------------- Deinstallieren

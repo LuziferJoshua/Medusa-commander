@@ -111,7 +111,7 @@ var defState atomic.Int32
 // USB-Debugging zum Teil adb.exe. Medusas eigene Ausnahme deckt das nicht ab.
 func (a *app) defenderOff(dst ...string) (back func()) {
 	defState.Store(defOff)
-	if !a.cfg.Defender {
+	if slowEdition || !a.cfg.Defender {
 		return func() {}
 	}
 	defState.Store(defBlock)
@@ -154,7 +154,7 @@ func jobDirs[T any](jobs []T, of func(T) (string, *sorter)) (l []string) {
 func (a *app) defenderAsk(inTest bool) bool {
 	asked := a.defAsked
 	a.defAsked = inTest
-	if a.cfg.Defender || a.cfg.NoDefAsk || asked && !inTest || !defenderPresent() {
+	if slowEdition || a.cfg.Defender || a.cfg.NoDefAsk || asked && !inTest || !defenderPresent() {
 		return true
 	}
 	switch a.choose("⚠ Windows-Defender bremst",
@@ -380,7 +380,7 @@ func (m *cpuMeter) lines() []string {
 		l = append(l, "Defender-Ausnahme: eingeschaltet")
 	case defState.Load() == defBlock:
 		l = append(l, "⚠ Defender-Ausnahme: von Windows abgelehnt")
-	case busy:
+	case busy && !slowEdition:
 		l = append(l, "⚠ Defender-Ausnahme: aus, Defender prüft mit")
 	}
 	return l
@@ -517,7 +517,7 @@ func (a *app) startDefender(on bool, last string) {
 		return
 	}
 	defCleanup(removeExclusions)
-	if !on {
+	if slowEdition || !on {
 		defLetGo(removeExclusions) // Einstellung ist aus: dann auch keine dauerhafte Ausnahme
 		return
 	}
@@ -538,6 +538,9 @@ func (a *app) startDefender(on bool, last string) {
 }
 
 func (a *app) showDefNews(now string) {
+	if slowEdition {
+		return
+	}
 	a.cfg.DefenderSeen = now
 	a.cfg.save()
 	if now == "blockiert" {
@@ -546,6 +549,9 @@ func (a *app) showDefNews(now string) {
 }
 
 func (a *app) runDefProbe() (p defProbe) {
+	if slowEdition {
+		return
+	}
 	a.busy("Windows-Defender", func(_ func() bool, show func(string)) error {
 		show("Es wird gemessen, ob die Ausnahme wirkt (etwa 10 Sekunden) ...")
 		p = probeDefender()

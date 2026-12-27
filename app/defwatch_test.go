@@ -25,7 +25,11 @@ func TestCPUMeter(t *testing.T) {
 		t.Error("keine Zeit vergangen")
 	}
 	defer defState.Store(defOff)
-	for st, want := range map[int32][2]string{defOff: {"PC 96 %", "prüft mit"}, defOn: {"Ausnahme: eingeschaltet", "trotz Ausnahme"}, defBlock: {"abgelehnt", "abgelehnt"}} {
+	off := "prüft mit"
+	if slowEdition { // dort gibt es nichts einzuschalten, also auch keine Warnung
+		off = "PC 96 %"
+	}
+	for st, want := range map[int32][2]string{defOff: {"PC 96 %", off}, defOn: {"Ausnahme: eingeschaltet", "trotz Ausnahme"}, defBlock: {"abgelehnt", "abgelehnt"}} {
 		defState.Store(st)
 		for i, d := range []float64{2, 50} {
 			m := &cpuMeter{}
