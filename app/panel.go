@@ -53,6 +53,9 @@ type panel struct {
 	extN     int
 	extHand  string // in diesem Ordner von Hand eingestellt
 	facts    func(driveInfo) driveFacts
+	band     int                   // ★-Ansicht: nur diese Größe, 0 = alle, siehe aggview.go
+	bandPath string                // für diese Ansicht eingestellt
+	bandAll  []entry               // dann die ganze Liste
 	disks    func(string) diskInfo // Laufwerksdaten für die Listen, siehe driveTag
 }
 
@@ -210,6 +213,9 @@ func (a *app) toComputer(i int) {
 }
 
 func (p *panel) load(path, focus string) error {
+	if path != p.bandPath {
+		p.band, p.bandPath, p.bandAll = 0, "", nil
+	}
 	if path == computerPath {
 		p.loadComputer(listDrives(), focus)
 		return nil
@@ -280,7 +286,7 @@ func (p *panel) load(path, focus string) error {
 	}
 	p.order()
 	if !p.tree && isDriveRoot(path) {
-		if q := quickEntries(path); len(q) > 0 {
+		if q := hideEmpty(path, quickEntries(path)); len(q) > 0 {
 			ins := 0
 			if len(p.entries) > 0 && p.entries[0].up {
 				ins = 1
@@ -520,8 +526,10 @@ func (p *panel) loadLocalAgg(path, root, id string, wide bool, focus string) err
 	}
 	indexRequest(volumeRoot(root)) // im Hintergrund nachprüfen (höchstens alle 2 Minuten)
 	p.path = path
+	head, found := p.banded(id, found)
 	p.entries = append([]entry{{name: "..", dir: true, up: true, size: -1}}, found...)
 	p.order()
+	p.entries = slices.Insert(p.entries, 1, head)
 	p.cur, p.top = 0, 0
 	p.focus(focus)
 	return nil

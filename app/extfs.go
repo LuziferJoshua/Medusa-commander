@@ -141,6 +141,20 @@ func extPeek(dev io.ReaderAt) (label string, ok bool) {
 	return label, true
 }
 
+// extSize: So groß ist das ext-Dateisystem laut seinem Kopf, 0 = keines.
+func extSize(r io.ReaderAt) int64 {
+	b := make([]byte, 1024)
+	le := binary.LittleEndian
+	if readAll(r, b, 1024) != nil || le.Uint16(b[56:]) != 0xEF53 || le.Uint32(b[24:]) > 6 {
+		return 0
+	}
+	n := uint64(le.Uint32(b[4:]))
+	if le.Uint32(b[96:])&extIn64 != 0 {
+		n |= uint64(le.Uint32(b[0x150:])) << 32
+	}
+	return int64(min(n, 1<<46) * 1024 << le.Uint32(b[24:]))
+}
+
 // extOpenShow: read zählt mit, wie viel vom Journal schon gelesen ist.
 func extOpenShow(dev io.ReaderAt, read *atomic.Int64) (*extFS, error) {
 	b := make([]byte, 1024)

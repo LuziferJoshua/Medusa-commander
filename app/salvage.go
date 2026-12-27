@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,15 +190,20 @@ func (s *salvage) run() error {
 }
 
 // salvOpen wie rdOpen, aber ohne Puffer: Der läse um eine kaputte Stelle herum immer zu viel.
-func salvOpen(path string) (rdFile, error) {
-	if !lxIs(path) {
-		return rdOpen(path)
+func salvOpen(path string) (f interface {
+	io.ReaderAt
+	io.Closer
+	Stat() (fs.FileInfo, error)
+}, exact bool, err error) {
+	if lxIs(path) && !inImage(path) {
+		x, err := lxOpen(path)
+		if err != nil {
+			return nil, true, err
+		}
+		return x, true, nil
 	}
-	f, err := lxOpen(path)
-	if err != nil {
-		return nil, err
-	}
-	return f, nil
+	x, err := rdOpen(path)
+	return x, false, err
 }
 
 type salvDone struct {
@@ -209,7 +215,7 @@ type salvDone struct {
 
 // salvageFile rettet src nach dst. Bleiben Lücken, heißt die Kopie „… (gerettet)“.
 func salvageFile(src, dst string, stop, quick func() bool, show func(phase string, done, bad, size int64)) (d salvDone, err error) {
-	f, err := salvOpen(src)
+	f, exact, err := salvOpen(src)
 	if err != nil {
 		return d, err
 	}
@@ -233,7 +239,6 @@ func salvageFile(src, dst string, stop, quick func() bool, show func(phase strin
 	if err != nil {
 		return d, err
 	}
-	_, exact := f.(*lxFile)
 	s := &salvage{exact: exact, r: f, w: w, size: d.size, stop: stop, quick: quick, show: func(p string, done, bad int64) { show(p, done, bad, d.size) }}
 	err = s.run()
 	if err == nil {
@@ -300,7 +305,7 @@ func (a *app) salvageChosen(p *panel) {
 	switch {
 	case len(l) == 0:
 		return
-	case isPhonePath(l[0].src) || discView(l[0].src):
+	case isPhonePath(l[0].src) || inImage(l[0].src):
 		a.message(title, "Das geht nur bei Dateien auf einer Festplatte, einem Stick oder einer Linux-Platte.")
 		return
 	case lxIs(to) || isPhonePath(to) || discView(to) || to == computerPath || !filepath.IsAbs(to):

@@ -49,6 +49,7 @@ const (
 	stWhole                // Programm- oder Projektordner (nur Sortieren)
 	stEmpty                // 0 Byte
 	stOff                  // Art abgewählt (nur Sortieren)
+	stNoShow               // anderes Video (nur „Serien sortieren“ und „Filme sortieren“)
 	stNew                  // neu kopiert
 	stTwin                 // gleicher Inhalt liegt schon am Ziel (nur Sortieren)
 	stPlaced               // liegt schon richtig (nur Sortieren)
@@ -62,7 +63,7 @@ var stText = [stStates]string{
 	stOverOld: "ersetzt, Quelle älter", stOverNew: "ersetzt, Quelle neuer", stOver: "ersetzt, andere Größe",
 	stKeepNew: "blieb, Quelle neuer", stKeepOld: "blieb, Quelle älter", stKeep: "blieb, andere Größe",
 	stDup: "Duplikat, neuer Name", stOut: "ausgelassen", stSys: "Systemdatei, aus", stKind: "Art unbekannt",
-	stWhole: "Ordner blieb ganz", stEmpty: "leer (0 Byte)", stOff: "Art abgewählt", stNew: "kopiert", stTwin: "Inhalt schon da", stPlaced: "liegt schon richtig", stSame: "identisch, schon da",
+	stWhole: "Ordner blieb ganz", stEmpty: "leer (0 Byte)", stOff: "Art abgewählt", stNoShow: "nicht gesucht", stNew: "kopiert", stTwin: "Inhalt schon da", stPlaced: "liegt schon richtig", stSame: "identisch, schon da",
 }
 
 var stWhy = [stStates]string{
@@ -79,6 +80,7 @@ var stWhy = [stStates]string{
 	stWhole:   "Gehört zu einem Programm oder Projekt und blieb zusammen.",
 	stEmpty:   "Da ist nichts drin, meist ein abgebrochener Download. Sie wurde nicht kopiert, bitte die Quelle prüfen.",
 	stOff:     "Diese Dateiart war in der Auswahl ausgeschaltet, die Datei blieb liegen.",
+	stNoShow:  "Das Video gehörte nicht zu dem, was gesucht war (Serien oder Filme), und blieb liegen.",
 	stNew:     "Fertig.",
 	stTwin:    "Eine Datei mit genau demselben Inhalt liegt schon am Ziel.",
 	stPlaced:  "Liegt schon im richtigen Ordner.",

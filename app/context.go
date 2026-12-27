@@ -99,7 +99,7 @@ func (p *panel) markAll(on bool) (n int) {
 
 // contextEmpty ist das Rechtsklick-Menü für eine freie Stelle der Spalte.
 func (a *app) contextEmpty(i, px, py int) {
-	switch a.popup(px, py, []string{markAllText, unmarkText, "", "Neuer Ordner ...", "Dateien sortieren ...", "", "Aktualisieren"}) {
+	switch a.popup(px, py, []string{markAllText, unmarkText, "", "Neuer Ordner ...", "Dateien sortieren ...", onlyMenu, "", "Aktualisieren"}) {
 	case 0:
 		a.p[i].markAll(true)
 	case 1:
@@ -108,7 +108,10 @@ func (a *app) contextEmpty(i, px, py int) {
 		a.mkdir()
 	case 4:
 		a.organize()
-	case 6:
+	case 5:
+		a.act = i
+		a.organizeSome(a.here(), px, py)
+	case 7:
 		a.reload()
 	}
 }
@@ -116,11 +119,13 @@ func (a *app) contextEmpty(i, px, py int) {
 // contextDrive ist das Rechtsklick-Menü für einen Buchstaben der Laufwerksleiste.
 func (a *app) contextDrive(i int, d driveInfo, px, py int) {
 	a.act = i
-	switch a.popup(px, py, []string{"Öffnen", "Dateien sortieren ..."}) {
+	switch a.popup(px, py, []string{"Öffnen", "Dateien sortieren ...", onlyMenu}) {
 	case 0:
 		a.enter(a.p[i], d.root, "")
 	case 1:
 		a.organizeFrom([]source{{path: d.root}})
+	case 2:
+		a.organizeSome([]source{{path: d.root}}, px, py)
 	}
 }
 
@@ -133,7 +138,9 @@ func (a *app) context(i, px, py int) {
 		return
 	}
 	if e.quick { // Verknüpfungen: Löschen, Umbenennen usw. passen hier nicht
-		if e.path != copyAllMarker {
+		if e.path == aggBandMark {
+			a.bandMenu(p)
+		} else if e.path != copyAllMarker {
 			a.message(strings.TrimSpace(strings.TrimLeft(e.name, "»★ ")), "Das ist eine Verknüpfung. Zum Öffnen bitte doppelklicken.")
 		} else if a.choose("Ganzes Medium kopieren", "Zum Kopieren des ganzen Mediums bitte doppelklicken.\n\nKopiert wird in den Ordner der anderen Spalte:\n"+tail(a.p[1-i].path, 60), false, "OK", "Jetzt kopieren") == 1 {
 			a.copyWholeMedium()
@@ -165,7 +172,20 @@ func (a *app) context(i, px, py int) {
 		}
 		items = append(items, salvMenu)
 	}
+	if !isPhonePath(path) {
+		items = append(items, "", onlyMenu)
+	}
 	n := a.popup(px, py, items)
+	if n >= 0 && n < len(items) && items[n] == onlyMenu {
+		var src []source
+		for _, e := range p.chosen() {
+			src = append(src, source{path: p.full(e)})
+		}
+		if len(src) > 0 {
+			a.organizeSome(src, px, py)
+		}
+		return
+	}
 	if n >= 0 && n < len(items) && items[n] == salvMenu {
 		a.salvageChosen(p)
 		return

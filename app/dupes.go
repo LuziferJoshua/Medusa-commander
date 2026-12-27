@@ -185,7 +185,7 @@ const (
 
 // partHash: Prüfsumme über n gleichmäßig verteilte Stücke der Datei.
 func partHash(path string, size int64, n int) (string, error) {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return "", err
 	}

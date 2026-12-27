@@ -42,6 +42,15 @@ func TestMenuHelpAll(t *testing.T) {
 		"Umbenennen", "E-Mail-Anhang (Standardprogramm)", "Alles wieder normal", "✓ Typ", "  Datum"} {
 		see(s)
 	}
+	see(salvMenu)
+	see(onlyMenu)
+	see("  Alle Dateien (12)")
+	for i, b := range pixBands {
+		see(bandText(b))
+		if i < len(sizeBands) {
+			see("● " + bandText(sizeBands[i]))
+		}
+	}
 	for k := range menuHelps {
 		if !used[k] && !(slowEdition && strings.HasPrefix(k, "Windows-Defender")) {
 			t.Errorf("Erklärung ohne Menüpunkt: %q", k)

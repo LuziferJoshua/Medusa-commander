@@ -62,9 +62,13 @@ var lx struct {
 	busy    sync.Mutex // während die Platten gelesen werden
 	sigs    map[int]string
 	found   map[int][]*lxPart
-	again   time.Time   // dann nach einem Lesefehler noch einmal versuchen
-	tries   map[int]int // so oft schon, je Platte
-	news    func()      // eine Partition ist dazugekommen oder fertig gelesen
+	again   time.Time           // dann nach einem Lesefehler noch einmal versuchen
+	tries   map[int]int         // so oft schon, je Platte
+	members map[int][]*lxMember // Teile von etwas Größerem, je Platte
+	teams   map[string]*lxTeam  // was sich daraus ergab
+	pubMu   sync.Mutex          // für half und lxPublish daraus
+	half    *lxPart             // wird gerade gelesen
+	news    func()              // eine Partition ist dazugekommen oder fertig gelesen
 }
 
 var lxPlugged = lxDevices // im Test ersetzt
@@ -134,6 +138,7 @@ func lxRescan() { // lx.busy gehalten
 func lxScan(disks []lxDisk) {
 	if lx.sigs == nil {
 		lx.sigs, lx.found, lx.tries = map[int]string{}, map[int][]*lxPart{}, map[int]int{}
+		lx.members = map[int][]*lxMember{}
 	}
 	here := map[int]bool{}
 	var wg sync.WaitGroup
@@ -149,7 +154,7 @@ func lxScan(disks []lxDisk) {
 			wg.Go(func() { // zugleich: Eine schlafende Platte hält die anderen nicht auf
 				seen := &lxFaults{r: d.dev}
 				d.dev = seen
-				l := lxRead(d, func(l []*lxPart) { // schon einmal zeigen, was gerade gelesen wird
+				l, team := lxRead(d, func(l []*lxPart) { // schon einmal zeigen, was gerade gelesen wird
 					mu.Lock()
 					lx.found[d.number] = l
 					lxPublish()
@@ -158,7 +163,7 @@ func lxScan(disks []lxDisk) {
 				slowDrive("Aufteilung Platte", fmt.Sprint(d.number), t0)
 				mu.Lock()
 				defer mu.Unlock()
-				lx.found[d.number] = l
+				lx.found[d.number], lx.members[d.number] = l, team
 				if !seen.bad.Load() || !slices.ContainsFunc(l, func(p *lxPart) bool { return p.fs == nil }) && len(l) > 0 {
 					delete(lx.tries, d.number)
 				} else if lx.tries[d.number]++; lx.tries[d.number] <= 5 { // läuft vielleicht noch an, oder das USB-Kabel wackelt
@@ -175,11 +180,15 @@ func lxScan(disks []lxDisk) {
 	for n := range lx.found {
 		if !here[n] {
 			delete(lx.found, n)
+			delete(lx.members, n)
 			delete(lx.sigs, n)
 			delete(lx.tries, n)
 		}
 	}
+	lxJoin()
+	lx.pubMu.Lock()
 	lxPublish()
+	lx.pubMu.Unlock()
 }
 
 // lxFaults merkt sich, ob beim Lesen ein Fehler auftrat.
@@ -203,10 +212,26 @@ func (f *lxFaults) err() string { s, _ := f.e.Load().(string); return s }
 // lxPublish macht aus dem, was auf den Platten gefunden wurde, die Liste der Partitionen.
 func lxPublish() {
 	var all []*lxPart
-	for _, l := range lx.found {
-		all = append(all, l...)
+	inside := map[*lxPart]bool{}
+	for _, t := range lx.teams {
+		all = append(all, t.parts...)
+		for _, p := range t.in {
+			inside[p] = true
+		}
 	}
-	slices.SortFunc(all, func(a, b *lxPart) int { return (a.disk.number-b.disk.number)*1000 + a.no - b.no })
+	for _, l := range lx.found {
+		for _, p := range l {
+			if !inside[p] {
+				all = append(all, p)
+			}
+		}
+	}
+	if lx.half != nil {
+		all = append(all, lx.half)
+	}
+	slices.SortFunc(all, func(a, b *lxPart) int {
+		return cmp.Or((a.disk.number-b.disk.number)*1000+a.no-b.no, strings.Compare(a.label, b.label))
+	})
 	used := map[string]bool{}
 	for i, p := range all {
 		q := *p // die Namen hängen davon ab, was sonst noch da ist
@@ -349,7 +374,7 @@ func lxLetters(l []driveInfo) {
 }
 
 // lxRead sucht auf einer Platte nach Linux-Partitionen.
-func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart) {
+func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart, team []*lxMember) {
 	list := lxTable(d)
 	if len(list) == 0 {
 		list = []lxSlice{{0, 0, d.size}}
@@ -357,12 +382,34 @@ func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart) {
 	for _, s := range list {
 		p := &lxPart{disk: d, no: s.no, size: s.size, off: s.off}
 		r := io.NewSectionReader(d.dev, s.off, s.size)
-		kind, why, off := lxOther(r)
+		base, room, md := s.off, s.size, mdLook(r, s.size)
+		if md != nil && md.tail && md.level != 1 { // Reste eines alten Verbunds hinter einem gewöhnlichen Dateisystem?
+			if n := extSize(r); n > 0 && n <= s.size {
+				md = nil
+			}
+		}
+		if md != nil {
+			m := &lxMember{part: p, r: r, size: s.size, md: md, key: fmt.Sprint(d.sig, d.number, "/", s.no)}
+			if md.level != 1 {
+				p.kind, p.err = "RAID", errNasPart
+				if md.level == 0 || md.level == -1 {
+					team = append(team, m)
+				} else {
+					p.err = fmt.Errorf("Diese Partition gehört zu einem Linux-Verbund der Art RAID %d. Den kann Medusa nicht lesen, nur RAID 0, RAID 1 und aneinandergehängte Platten. Bitte nicht formatieren!", md.level)
+				}
+				out = append(out, p)
+				continue
+			}
+			team = append(team, m)
+			base, room = s.off+md.off, md.size
+			r = io.NewSectionReader(d.dev, base, room)
+		}
+		kind, why, _ := lxOther(r)
 		if kind == "Windows" || kind == "" && why != "" {
 			continue
 		}
 		if kind == "" {
-			dev := io.NewSectionReader(d.dev, s.off+off, s.size-off)
+			dev := io.NewSectionReader(d.dev, base, room)
 			label, ok := extPeek(dev)
 			n := new(atomic.Int64)
 			var mu sync.Mutex
@@ -385,8 +432,8 @@ func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart) {
 			}
 			if p.kind, p.err = "ext", err; err == nil {
 				p.fs, p.kind, p.label = e, e.kind(), e.label
-				// Bei einem Spiegel (off) wüsste die andere Hälfte nichts von der Änderung.
-				if d.rw != nil && off == 0 && e.total <= s.size && e.bs >= d.sector {
+				// Bei einem Spiegel (md) wüsste die andere Hälfte nichts von der Änderung.
+				if d.rw != nil && md == nil && e.total <= s.size && e.bs >= d.sector {
 					e.rw = func() (extDev, error) {
 						dev, err := d.rw()
 						return lxBound{dev, s.off, e.total}, err
@@ -396,16 +443,20 @@ func lxRead(d lxDisk, show func([]*lxPart)) (out []*lxPart) {
 				p.size = e.total
 			}
 		} else {
-			p.kind, p.err = kind, errors.New(why)
+			if p.kind, p.err = kind, errors.New(why); kind == "LVM" {
+				p.err = errNasPart
+				if md == nil {
+					team = append(team, &lxMember{part: p, r: r, size: room, key: fmt.Sprint(d.sig, d.number, "/", s.no)})
+				}
+			}
 		}
 		dbg("Linux-Partition: Platte %d, Teil %d, %s, %q, %s: %v", d.number, s.no, p.kind, p.label, human(p.size), p.err)
 		out = append(out, p)
 	}
-	return out
+	return out, team
 }
 
-// lxOther erkennt, was Medusa nicht lesen kann. off: So weit hinten beginnt bei einem
-// gespiegelten Verbund das eigentliche Dateisystem.
+// lxOther erkennt, was kein ext ist. Verbünde: nasraid.go.
 func lxOther(r io.ReaderAt) (kind, why string, off int64) {
 	at := func(off int64, want string) bool {
 		b := make([]byte, len(want))
@@ -431,14 +482,6 @@ func lxOther(r io.ReaderAt) (kind, why string, off int64) {
 		return "JFS", "Das ist eine Linux-Partition mit dem Dateisystem JFS. " + not, 0
 	case at(4086, "SWAPSPACE2"), at(65526, "SWAPSPACE2"):
 		return "", "Auslagerung", 0 // enthält nie Dateien
-	}
-	for _, o := range []int64{4096, 0} {
-		if b := make([]byte, 256); at(o, "\xfc\x4e\x2b\xa9") && readAll(r, b, o) == nil {
-			if le := binary.LittleEndian; le.Uint32(b[72:]) == 1 || le.Uint32(b[92:]) == 1 { // Spiegel: hier liegt alles
-				return "", "", int64(le.Uint64(b[128:])) * 512
-			}
-			return "RAID", "Diese Partition gehört zu einem Linux-Verbund aus mehreren Platten (RAID). Einzeln lässt sie sich nicht lesen. Bitte nicht formatieren!", 0
-		}
 	}
 	return "", "", 0
 }

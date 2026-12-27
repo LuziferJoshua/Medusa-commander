@@ -16,6 +16,16 @@ var menuHelps = map[string]string{
 	"Befehle": "Suchen, Vergleichen, Aufräumen und Handys sichern.",
 	"Medusa":  "Laufwerke messen und alles einstellen: Kopieren, Handy, Defender, Töne und Hintergrund.",
 
+	// Zeile „Größe“ oder „Auflösung“ in den ★-Ansichten
+	"Alle Dateien (": "Zeigt wieder alles.",
+	"Sehr klein:":    "Zeigt nur diese Dateien.",
+	"Klein:":         "Zeigt nur diese Dateien.",
+	"Mittel:":        "Zeigt nur diese Dateien.",
+	"Groß:":          "Zeigt nur diese Dateien.",
+	"Sehr groß:":     "Zeigt nur diese Dateien.",
+	"Unbekannt:":     "Bei diesen Bildern konnte Medusa die Auflösung nicht lesen, zum Beispiel bei Vektorgrafiken oder beschädigten Dateien.",
+	salvMenu:         "Liest Dateien mit Lesefehlern Stück für Stück und nimmt alles, was noch geht. Die Kopie kommt in den Ordner der anderen Spalte.",
+
 	// Links und Rechts
 	"Kurz (nur Namen)":              "Zeigt nur die Namen, dafür in mehreren Spalten nebeneinander. So passen mehr Dateien auf den Bildschirm.",
 	"Große Symbole":                 "Zeigt Bilder und Dokumente als Vorschaubilder. Größe: Regler unter den Symbolen oder Strg+Scrollrad.",
@@ -62,6 +72,13 @@ var menuHelps = map[string]string{
 	"Defektes Gerät sichern (Anleitung) ...":    "Erklärt Schritt für Schritt, wie du Daten von einem beschädigten Handy rettest.",
 	"Windows-Defender: Status prüfen ...":       "Zeigt, ob der Defender läuft und ob er Medusa wirklich in Ruhe lässt.",
 	"Duplikate finden ...":                      "Sucht doppelte Dateien. Erst nach gleicher Größe, dann wird der Inhalt verglichen. Du entscheidest, was gelöscht wird, und alles kommt nur in den Papierkorb.",
+	musicMenu:                                   "Sucht im offenen Ordner und allen Unterordnern nur nach Musik und ordnet sie in der anderen Spalte nach Genre, Künstler und Album, so wie es in den Dateien steht. Alles andere bleibt liegen.",
+	filmMenu:                                    "Sucht im offenen Ordner und allen Unterordnern nur nach großen Videos ab 300 MB und legt sie in der anderen Spalte in den Ordner Filme. Serien, Aufnahmen von Kamera und Handy und alles andere bleiben liegen.",
+	videoMenu:                                   "Sucht im offenen Ordner und allen Unterordnern nur nach Videos, egal wie groß, und ordnet sie in der anderen Spalte nach Jahr, Serien in eigene Ordner. Alles andere bleibt liegen.",
+	onlyMenu:                                    "Öffnet eine Auswahl: nur Musik, Filme, Serien, Videos, Bilder oder Dokumente einsortieren. Alles andere bleibt liegen.",
+	picMenu:                                     "Sucht im offenen Ordner und allen Unterordnern nur nach Bildern und ordnet sie in der anderen Spalte nach dem Jahr der Aufnahme. Alles andere bleibt liegen.",
+	docMenu:                                     "Sucht im offenen Ordner und allen Unterordnern nur nach Dokumenten und PDFs und ordnet sie in der anderen Spalte nach Jahr. Alles andere bleibt liegen.",
+	seriesMenu:                                  "Sucht im offenen Ordner und allen Unterordnern nur nach Serien und legt jede in der anderen Spalte in einen Ordner mit ihrem Namen. Alles andere bleibt liegen.",
 	"Dateien sortieren ...":                     "Ordnet Bilder, Videos, Musik, Dokumente, Archive und mehr in Ordner nach Art und Jahr, auf Wunsch auch nach Herkunft wie WhatsApp oder Kamera. Vorher siehst du, was wohin kommt.",
 	"Geschwindigkeit hochrechnen ...":           "Schätzt aus dem Autotest, wie lange eine Kopie mit Medusa und mit dem Windows-Explorer dauert.",
 	"Fenster tauschen":                          "Tauscht die linke und die rechte Spalte.",
@@ -106,13 +123,13 @@ var menuHelps = map[string]string{
 
 // menuHelp: die Erklärung zu einem Menüpunkt, "" = keine.
 func menuHelp(text string) string {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "● "))
 	if h := menuHelps[text]; h != "" {
 		return h
 	}
 	best, help := 0, ""
 	for k, h := range menuHelps {
-		if len(k) > best && (strings.HasSuffix(k, ":") || strings.HasSuffix(k, "→")) && strings.HasPrefix(text, k) {
+		if len(k) > best && (strings.HasSuffix(k, ":") || strings.HasSuffix(k, "(") || strings.HasSuffix(k, "→")) && strings.HasPrefix(text, k) {
 			best, help = len(k), h
 		}
 	}

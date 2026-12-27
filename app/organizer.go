@@ -70,9 +70,9 @@ func token(key string, c sortCtx) string {
 		return "Unbekanntes Album"
 	case "genre":
 		if c.meta != nil {
-			return first(c.meta.Genre(), "Unbekanntes Genre")
+			return first(c.meta.Genre(), noGenre)
 		}
-		return "Unbekanntes Genre"
+		return noGenre
 	case "mjahr":
 		if c.meta != nil {
 			if y := c.meta.Year(); y > 0 {
@@ -166,7 +166,10 @@ func sameField(v *int) field {
 }
 
 // sameStamp: Unter diesem Namen liegt schon eine Datei mit gleicher Größe und gleichem Datum.
-// Die hat Medusa beim letzten Mal kopiert, alles noch einmal zu lesen lohnt nicht.
+// Bei großen hat die Medusa sehr wahrscheinlich beim letzten Mal kopiert, dann genügen
+// Stichproben.
+const stampBig = 32 << 20
+
 func sameStamp(a, b fs.FileInfo) bool {
 	d := a.ModTime().Sub(b.ModTime())
 	return a.Size() == b.Size() && d < 2*time.Second && d > -2*time.Second
@@ -215,6 +218,7 @@ type sortJob struct {
 	cat    int             // nach Herkunft: Kamera, WhatsApp, Download ... (catIn ...)
 	small  bool            // Kleines in eigene Ordner
 	series bool            // Serien in eigene Ordner
+	only   string          // nur das: onlySeries, onlyFilms, onlyVideos (sortquick.go)
 	whole  bool            // auch Programm-, Projekt- und DVD-Ordner
 	move   bool
 	same   int                 // sameNumber ...
@@ -461,10 +465,17 @@ func (a *app) organizeFrom(src []source) {
 		job.music = musicPresets[c.Music-1].levels
 	}
 	job.taken = a.sortPending()
-	job.src, job.exts = src, map[string]bool{}
+	job.exts = map[string]bool{}
 	if job.way != byTags {
 		job.off = sortOffKinds(a.cfg.sortOffNow())
 	}
+	a.sortRun(title, src, job, noProto)
+}
+
+// sortRun liest die Quelle, zeigt, was wohin kommt, und fängt nach START an.
+func (a *app) sortRun(title string, src []source, job sortJob, noProto bool) {
+	first := src[0].path
+	job.src = src
 	var p *plan
 	var found sortFound
 	if err := a.busyLive("", "", 70, 3, nil, func(stop func() bool, show func(string, []string)) (err error) {
@@ -481,7 +492,22 @@ func (a *app) organizeFrom(src []source) {
 		return
 	}
 	if len(p.files) == 0 {
-		found.ask(a, title, "Nichts einzusortieren.", "", "OK")
+		none := "Nichts einzusortieren."
+		if found.placed+found.same == 0 {
+			switch job.only {
+			case onlySeries:
+				none = "Keine Serien gefunden.\n\nMedusa erkennt sie am Namen: S01E02, 1x02, Folge 12 oder mehrere Videos, die gleich heißen und sich nur in der Nummer unterscheiden."
+			case onlyFilms:
+				none = "Keine Filme gefunden.\n\nAls Film zählt ein Video ab 300 MB, das weder zu einer Serie gehört noch von Kamera oder Handy stammt."
+			case onlyVideos:
+				none = "Keine Videos gefunden."
+			case onlyPics:
+				none = "Keine Bilder gefunden."
+			case onlyDocs:
+				none = "Keine Dokumente gefunden."
+			}
+		}
+		found.ask(a, title, none, "", "OK")
 		return
 	}
 	var ex []string
@@ -853,7 +879,16 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		}
 		return h
 	}
-	same := func(a, b string) bool { h := sum(a); return h != "" && h == sum(b) }
+	// same: gleicher Inhalt? there ist nil, wenn b noch nicht am Ziel liegt.
+	same := func(a, b string, in, there fs.FileInfo) bool {
+		if there != nil && in.Size() > stampBig && sameStamp(in, there) {
+			ha, ea := partHash(a, in.Size(), 16)
+			hb, eb := partHash(b, in.Size(), 16)
+			return ea == nil && eb == nil && ha == hb
+		}
+		h := sum(a)
+		return h != "" && h == sum(b)
+	}
 	last := begun
 	tell := func(dir string) {
 		if now.dir = dir; time.Since(last) > 200*time.Millisecond {
@@ -981,7 +1016,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		var before []string // früher anders einsortiert?
 		if s := series[path]; s != "" && ctx.kind == "Videos" {
 			before = append(before, dir)
-			dir, noDate, small = filepath.Join(j.target, "Videos", seriesDir, s), false, false
+			dir, noDate, small = filepath.Join(j.seriesRoot(), s), false, false
 			defer func(n int) {
 				if len(p.files) > n {
 					if found.shows == nil {
@@ -992,6 +1027,10 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				}
 			}(len(p.files))
 		}
+		if j.only == onlyFilms {
+			before = append(before, dir)
+			dir, noDate, small = j.videoRoot(filmDir), false, false
+		}
 		for _, was := range []string{"", catOf(rel, ctx.kind)} {
 			c := ctx
 			c.top, c.sub = "", was
@@ -1001,7 +1040,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		for _, d := range before {
 			if old := filepath.Join(d, name); j.way == byKind && d != dir && !samePath(old, path) && !inSrc(old) {
 				if st, err := rdLstat(old); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
-					if sameStamp(in, st) || same(path, old) {
+					if same(path, old, in, st) {
 						found.hit(&found.same, "same", path)
 						p.skip(path, in.Size(), -1, stTwin)
 						return nil
@@ -1049,7 +1088,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				return nil
 			}
 			if size == in.Size() {
-				if old != nil && sameStamp(in, old) || same(path, there) {
+				if same(path, there, in, old) {
 					found.hit(&found.same, "same", path)
 					p.skip(path, in.Size(), -1, stTwin)
 					return nil
@@ -1309,12 +1348,12 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 	if j.series && j.way == byKind && !j.off["Videos"] {
 		var l, have []string
 		for _, f := range files {
-			if rel := relOf(f.root, f.path); isVideo(f.path) && sortKindPC(rel) == "Videos" && extAllowed(f.path, j.exts) && (catOf(rel, "Videos") == catRest("Videos") || catOf(rel, "Videos") == "Download-Videos") {
+			if rel := relOf(f.root, f.path); isVideo(f.path) && sortKindPC(rel) == "Videos" && extAllowed(f.path, j.exts) && ownVideo(rel) {
 				l = append(l, f.path)
 			}
 		}
 		if len(l) > 0 {
-			d, _ := rdDir(filepath.Join(j.target, "Videos", seriesDir))
+			d, _ := rdDir(j.seriesRoot())
 			for _, e := range d {
 				if e.IsDir() {
 					have = append(have, e.Name())
@@ -1322,6 +1361,25 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			}
 		}
 		series = findSeries(l, have)
+	}
+	if j.only != "" {
+		rest := files[:0]
+		for _, f := range files {
+			rel := relOf(f.root, f.path)
+			if kind := sortKindPC(rel); j.only == onlyPics || j.only == onlyDocs {
+				if kind == j.only || j.only == onlyDocs && kind == pdfDir {
+					rest = append(rest, f)
+				}
+			} else if !isVideo(f.path) || kind != "Videos" {
+				continue
+			} else if j.only == onlyVideos || j.only == onlySeries && series[f.path] != "" || j.only == onlyFilms && series[f.path] == "" && ownVideo(rel) && fileSize(f.d) >= filmMin {
+				rest = append(rest, f)
+			} else {
+				p.skip(f.path, fileSize(f.d), -1, stNoShow)
+			}
+		}
+		files = rest
+		now.all = len(files)
 	}
 	now.start = time.Now()
 	for i, f := range files {

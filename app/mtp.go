@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -256,7 +257,10 @@ func (p *panel) loadMtpAgg(path, scanRoot, id, focus string) error {
 	for _, m := range files {
 		p.entries = append(p.entries, entry{name: m.name, size: m.size, mtime: m.mtime, path: m.path})
 	}
+	head, list := p.banded(id, p.entries[1:])
+	p.entries = append(p.entries[:1:1], list...)
 	p.order()
+	p.entries = slices.Insert(p.entries, 1, head)
 	p.cur, p.top = 0, 0
 	p.focus(focus)
 	return nil

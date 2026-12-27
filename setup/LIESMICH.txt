@@ -55,6 +55,10 @@ SPEZIALFUNKTIONEN
   • Linux-Partitionen (ext2, ext3, ext4) auf angeschlossenen Platten
     öffnen und Dateien herauskopieren. Fragt Windows „formatieren?“:
     immer Abbrechen!
+  • Platten aus einem NAS (QNAP, Synology ...) lesen: alle Platten daraus
+    zugleich anschließen, die Reihenfolge ist egal. Medusa setzt sie zu einem
+    Laufwerk zusammen (RAID 0, RAID 1, aneinandergehängt, einfaches LVM, mit
+    ext2 bis ext4). Nur lesen. Bei „Initialisieren“ immer Abbrechen!
   • Medien von einer Linux-Partition einsortieren, auch in eine Ablage, die
     vom Handy stammt: links die Linux-Platte, rechts den Zielordner öffnen,
     Rechtsklick auf den Ordner, „Dateien sortieren“.
@@ -125,9 +129,20 @@ SPEZIALFUNKTIONEN
     „Dateien sortieren“ liegen und zählt sie auf.
   • Leere Videos, Bilder und Archive (0 Byte) werden nicht kopiert. Die Meldung
     nach dem Kopieren zählt sie auf.
+  • Defekte Dateien retten: Kann die Platte einzelne Stellen nicht mehr
+    lesen, kopiert Medusa alles andere und lässt die Lücken leer. Rechtsklick
+    auf die Datei oder nach einer Kopie „Defekte retten“. Die Kopie heißt
+    dann „... (gerettet)“, das Original bleibt.
+    Zuerst alles Gesunde kopieren, das Retten strengt die Platte an!
   • Rechtsklick auf ein Video, „Video reparieren“: legt eine Kopie daneben, in
     der alles Lesbare steht und das Inhaltsverzeichnis stimmt (MP4, MOV, 3GP,
     AVI, MKV, WEBM, TS, M2TS). Das Original bleibt, wie es ist.
+  • ★-Ordner oben am Laufwerk erscheinen nur, wenn es solche Dateien dort
+    gibt. Darin stellt die oberste Zeile um, welche Größen man sieht (sehr
+    klein bis sehr groß), bei Bildern geht es nach Auflösung.
+  • Nur Musik nach Genre, Filme (ab 300 MB), Serien, Videos, Bilder oder
+    Dokumente sortieren: im Medusa-Menü (F2) oder per Rechtsklick. Alles
+    andere bleibt liegen.
   • „Dateien sortieren“ erkennt Serien und legt sie unter Videos\Serien in einen
     Ordner mit dem Namen der Serie. Abschaltbar.
   • „Dateien sortieren“ fragt zuerst, welche Arten mitkommen, von Bildern

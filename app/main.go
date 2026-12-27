@@ -312,7 +312,7 @@ func Run(s tcl.Screen) {
 			a.archiveUpdateDialog(h)
 			needDraw = true
 		}
-		if idxChanged.Swap(false) && (isLocalAgg(a.p[0].path) || isLocalAgg(a.p[1].path)) {
+		if idxChanged.Swap(false) && (isLocalAgg(a.p[0].path) || isLocalAgg(a.p[1].path) || starsStale(a.p[0]) || starsStale(a.p[1])) {
 			a.reload() // neuer Index: offene Sammelansicht auffrischen
 			needDraw = true
 		}
@@ -917,6 +917,8 @@ func (a *app) open() {
 		a.enter(p, e.path, "")
 	case e.quick && e.path == copyAllMarker: // „Ganzes Medium kopieren (alles)"
 		a.copyWholeMedium()
+	case e.quick && e.path == aggBandMark:
+		a.bandMenu(p)
 	case e.quick && e.path != "":
 		a.enter(p, e.path, "")
 	case p.tree && e.open:
@@ -1583,6 +1585,12 @@ func (a *app) menus() (names []string, menus [][]item) {
 		{"Windows-Defender: Status prüfen ...", "", a.defenderStatusView},
 		{"Duplikate finden ...", "", a.dupeFind},
 		{"Dateien sortieren ...", "", a.organize},
+		{seriesMenu, "", func() { a.organizeKind(a.here(), onlySeries) }},
+		{filmMenu, "", func() { a.organizeKind(a.here(), onlyFilms) }},
+		{videoMenu, "", func() { a.organizeKind(a.here(), onlyVideos) }},
+		{musicMenu, "", func() { a.organizeMusic(a.here()) }},
+		{picMenu, "", func() { a.organizeKind(a.here(), onlyPics) }},
+		{docMenu, "", func() { a.organizeKind(a.here(), onlyDocs) }},
 		{"Geschwindigkeit hochrechnen ...", "", a.speedEstimate},
 		{"Fenster tauschen", "Strg+U", a.press(tcl.KeyCtrlU, 0)}, {"Fenster aus/ein", "Strg+O", a.press(tcl.KeyCtrlO, 0)},
 	}, a.medusaItems(), side(1)}
@@ -1719,6 +1727,12 @@ func (a *app) medusaItems() []item {
 		{"Laufwerk anzeigen", "", a.showDisk},
 		{"Duplikate finden (Datenquellen vergleichen) ...", "", a.dupeFind},
 		{"Dateien sortieren ...", "", a.organize},
+		{seriesMenu, "", func() { a.organizeKind(a.here(), onlySeries) }},
+		{filmMenu, "", func() { a.organizeKind(a.here(), onlyFilms) }},
+		{videoMenu, "", func() { a.organizeKind(a.here(), onlyVideos) }},
+		{musicMenu, "", func() { a.organizeMusic(a.here()) }},
+		{picMenu, "", func() { a.organizeKind(a.here(), onlyPics) }},
+		{docMenu, "", func() { a.organizeKind(a.here(), onlyDocs) }},
 		{"Geschwindigkeit hochrechnen (Explorer-Vergleich) ...", "", a.speedEstimate},
 	})
 }

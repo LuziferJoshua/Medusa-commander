@@ -149,6 +149,9 @@ func (a *app) copyChosen(move bool) {
 		case e.path == copyAllMarker:
 			a.copyWholeMedium()
 			return
+		case e.path == aggBandMark:
+			a.message("Kopieren", "Bitte erst Dateien markieren (Taste * = alle).")
+			return
 		case strings.HasPrefix(e.name, "★"):
 			a.message("Kopieren", "Bitte die Sammelansicht erst mit Enter öffnen.\nDort alles markieren (Taste *) und mit F5 kopieren.")
 			return

@@ -13,6 +13,22 @@ import (
 
 const seriesDir = "Serien"
 
+// seriesRoot: der Ordner, in dem die Serien liegen. Ist das Ziel schon einer, geht es dort
+// weiter, sonst entstünde Serien in Serien.
+func (j *sortJob) seriesRoot() string { return j.videoRoot(seriesDir) }
+
+func (j *sortJob) videoRoot(sub string) string {
+	if j.only != "" {
+		switch b := filepath.Base(j.target); {
+		case strings.EqualFold(b, sub):
+			return j.target
+		case strings.EqualFold(b, "Videos"):
+			return filepath.Join(j.target, sub)
+		}
+	}
+	return filepath.Join(j.target, "Videos", sub)
+}
+
 var (
 	// Eindeutig eine Folge, auch wenn nur eine da ist.
 	reEpisode = regexp.MustCompile(`(?i)(?:^|[^\pL\d])(?:s\d{1,2} ?[/-]? ?e\d{1,3}|\d{1,2}x\d{2,3}(?:$|[^\pL\d])|(?:staffel|season|folge|episode|ep) ?\.? ?\d{1,4}(?:$|[^\pL\d])|\d{1,4}\. ?(?:folge|staffel|episode))`)

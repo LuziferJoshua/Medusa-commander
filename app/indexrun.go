@@ -230,6 +230,7 @@ func idxHave(d driveInfo) *driveIdx {
 	defer idxMu.Unlock()
 	if idxDrives[key] == cur {
 		idxDrives[key] = &di
+		idxChanged.Store(true)
 	}
 	return idxDrives[key]
 }
