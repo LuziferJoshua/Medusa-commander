@@ -162,6 +162,17 @@ func (s fristState) save(first bool) {
 	}
 }
 
+// fristPlea steht in beiden Passwort-Fenstern, höchstens 66 Zeichen je Zeile.
+const fristPlea = `
+
+Ja, Cracken ist leicht. Aber denk daran, welche Arbeit
+dahintersteckt: Medusa ist ein privates Projekt. Wenn es dir so
+gefällt, wäre es schön, wenn du es wertschätzt.
+
+Kontaktiere mich in den sozialen Medien, der Name korrekt
+geschrieben: Luzifer Joshua. Dann werden wir uns einig.
+`
+
 // fristGate fragt nach dem Passwort, wenn die Frist um ist. false = Medusa beenden.
 func (a *app) fristGate() bool {
 	old, forged := fristLoad()
@@ -188,10 +199,10 @@ func (a *app) fristGate() bool {
 		var ok bool
 		if s.locked() {
 			a.psi = true
-			in, ok = a.inputSecret("Ψ  MASTER DEVELOPER  Ψ", note+"\nMaster-Developer-Passwort:")
+			in, ok = a.inputSecret("Ψ  MASTER DEVELOPER  Ψ", note+fristPlea+"\nMaster-Developer-Passwort:")
 			a.psi = false
 		} else {
-			in, ok = a.inputSecret("Medusa Commander Beta", note+"\nPasswort vom Vertreiber:")
+			in, ok = a.inputSecret("Medusa Commander Beta", note+fristPlea+"\nPasswort vom Vertreiber:")
 		}
 		if !ok || a.quit {
 			return false

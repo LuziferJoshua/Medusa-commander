@@ -455,8 +455,9 @@ func (a *app) inputSecret(title, label string) (string, bool) {
 
 func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, note func(string) string) (string, bool) {
 	warn := ""
-	if i := strings.Index(label, "\n"); i >= 0 { // erste Zeile: Hinweis
-		warn, label = label[:i], label[i+1:]
+	var more []string
+	if l := strings.Split(label, "\n"); len(l) > 1 { // erste Zeile: Hinweis, letzte: Beschriftung, dazwischen Text
+		warn, more, label = l[0], l[1:len(l)-1], l[len(l)-1]
 	}
 	e := lineEdit{}
 	e.set(value)
@@ -468,9 +469,14 @@ func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, not
 	defer a.s.HideCursor()
 	for {
 		a.draw()
-		x, y, w := a.box(title, 70, 7, colDlg)
+		x, y, w := a.box(title, 70, 7+len(more), colDlg)
+		top := y
 		if warn != "" {
 			a.solid(x, y, fit(warn, w), colWarn, colDlg)
+		}
+		for _, l := range more {
+			y++
+			a.solid(x, y, fit(l, w), colDlgTx, colDlg)
 		}
 		a.solid(x, y+1, fit(label, w), colDlgTx, colDlg)
 		s, c := e.view(w)
@@ -491,7 +497,7 @@ func (a *app) inputLine(title, label, value string, allowEmpty, secret bool, not
 		ez, sz := a.hintBar(x, y+4, "weiter")
 		a.tip(x, y+1, w, inputHelp(label))
 		a.tip(x, y+2, w, inputHelp(label))
-		a.keepOut = rect{x - 2, y - 1, w + 4, 7}
+		a.keepOut = rect{x - 2, top - 1, w + 4, 7 + len(more)}
 		done := func() (string, bool, bool) {
 			if secret {
 				return string(e.r), true, true
