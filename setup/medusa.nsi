@@ -177,12 +177,12 @@ LangString DESC_Main ${LANG_GERMAN} "Das Programm, adb (platform-tools) und die 
 LangString DESC_Desk ${LANG_GERMAN} "Eine Verknüpfung auf dem Desktop anlegen."
 LangString DESC_Auto ${LANG_GERMAN} "Medusa startet mit Windows (als Administrator, ohne Nachfrage) und liegt im Infobereich."
 LangString DESC_Ctx  ${LANG_GERMAN} "Rechtsklick auf Ordner/Laufwerke: Medusa › Kopieren/Orchestrieren."
-LangString DESC_Def  ${LANG_GERMAN} "Ordner als Defender-Ausnahme eintragen (verhindert Leistungseinbrüche)."
+LangString DESC_Def  ${LANG_GERMAN} "Programmordner als Defender-Ausnahme eintragen (schneller). Nur für eigene, vertraute Dateien – bei fremden Dateien aus lassen."
 LangString DESC_Main ${LANG_ENGLISH} "The program, adb (platform-tools) and the documentation."
 LangString DESC_Desk ${LANG_ENGLISH} "Create a shortcut on the desktop."
 LangString DESC_Auto ${LANG_ENGLISH} "Start Medusa with Windows (system tray)."
 LangString DESC_Ctx  ${LANG_ENGLISH} "Explorer right-click: Medusa > Copy / Orchestrate."
-LangString DESC_Def  ${LANG_ENGLISH} "Add the folder as a Defender exclusion (avoids slowdowns)."
+LangString DESC_Def  ${LANG_ENGLISH} "Add the program folder as a Defender exclusion (faster). Only for files you trust – leave off for unknown files."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_Main)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} $(DESC_Desk)

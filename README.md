@@ -102,9 +102,21 @@ Unten wartet wie früher die Befehlszeile. Neu ist nur, was damals keiner brauch
 - Die Oberfläche gibt es nur auf Deutsch.
 - Virenscanner können anschlagen, weil Medusa Laufwerke direkt liest und Handys steuert. Bitte melde solche Fälle.
 
+## ⚠️ Sicherheit: Windows-Defender
+
+Defender prüft normalerweise jede kopierte Datei mit. Bei sehr vielen Dateien lastet das den Prozessor stark aus und bremst die Kopie. Medusa kann Defender deshalb **auf Wunsch** umgehen, wie im Quelltext zu sehen ist ([`app/defhold.go`](app/defhold.go), [`app/defwatch.go`](app/defwatch.go)):
+
+- **Ab Werk ist die Funktion aus.** Du schaltest sie selbst ein, mit Adminrechten.
+- Eingeschaltet prüft Defender nicht mit, was Medusa öffnet oder schreibt. Quelle und Ziel sind während der Kopie zusätzlich ausgenommen, bis etwa eine Minute danach.
+- Für alle anderen Programme und Ordner arbeitet Defender normal weiter.
+- **Ausschalten geht jederzeit:** Medusa-Menü (F2), „Windows-Defender beschleunigen“, dann „Ausschalten“. Medusa nimmt seine Ausnahmen damit zurück.
+- Das Häkchen im Setup ist etwas anderes: Es nimmt nur den Programmordner aus, bis Medusa deinstalliert wird. Auch das ist ab Werk aus.
+
+> **Bei fremden Dateien bitte aus lassen!** Das gilt für fremde Festplatten, USB-Sticks, Handys anderer Leute und Downloads aus unbekannter Quelle. Schadprogramme fallen beim Kopieren sonst nicht auf. Nutze die Funktion nur für eigene Daten, denen du vertraust.
+
 ## Was Medusa am System ändert
 
-Medusa arbeitet hardwarenah: Laufwerkstests, SMART-Abfragen, Neustart von USB-Geräten. Manches braucht Adminrechte. Ausnahmen im Windows-Defender setzt Medusa nur, wenn du sie einschaltest, und du kannst sie im Medusa-Menü wieder ausschalten.
+Medusa arbeitet hardwarenah: Laufwerkstests, SMART-Abfragen, Neustart von USB-Geräten. Manches braucht Adminrechte.
 
 **Nutzung auf eigene Gefahr.** Für Schäden an Hardware, Datenverlust oder Folgeschäden wird keine Haftung übernommen. Lege vor großen Lösch-, Verschiebe- oder Sortiervorgängen eine Sicherung an.
 
@@ -126,4 +138,4 @@ Medusa Commander steht unter der [MIT-Lizenz](LICENSE). Lizenzen der Bausteine (
 
 Medusa Commander ist ein eigenständiges Projekt und steht in keiner Verbindung zu Norton oder Symantec. „Norton Commander“ gehört den jeweiligen Rechteinhabern.
 
-**English:** Medusa Commander is a Norton Commander style file manager for Windows, built for three jobs: copying large amounts of data to mechanical (including SMR) hard drives without the usual speed collapse, backing up whole Android phones over ADB or MTP, and sorting files and media by date, type and source while copying. **This is a beta – please test it and report bugs or ideas under [Issues](../../issues/new/choose).** English reports are welcome; the interface is currently German only. Use at your own risk and keep backups.
+**English:** Medusa Commander is a Norton Commander style file manager for Windows, built for three jobs: copying large amounts of data to mechanical (including SMR) hard drives without the usual speed collapse, backing up whole Android phones over ADB or MTP, and sorting files and media by date, type and source while copying. **This is a beta – please test it and report bugs or ideas under [Issues](../../issues/new/choose).** English reports are welcome; the interface is currently German only. Medusa can optionally exclude its copies from Windows Defender to save CPU time; this is off by default – **leave it off for files you do not trust.** Use at your own risk and keep backups.

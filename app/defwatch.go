@@ -163,7 +163,8 @@ func (a *app) defenderAsk(inTest bool) bool {
 			"vielen kleinen Dateien.\n\n"+
 			"Eingeschaltet lässt Defender Medusa dauerhaft in Ruhe und den Zielordner,\n"+
 			"solange kopiert wird. Downloads und Apps vom Handy prüft er dann nicht\n"+
-			"beim Kopieren, sondern normalerweise erst beim Öffnen.", false, "Einschalten", "Ohne weiter", "Nicht mehr fragen", "Abbrechen") {
+			"beim Kopieren, sondern normalerweise erst beim Öffnen.\n\n"+
+			"Bei fremden Dateien, denen du nicht vertraust: aus lassen.", false, "Einschalten", "Ohne weiter", "Nicht mehr fragen", "Abbrechen") {
 	case 0:
 		if !isAdmin() {
 			a.defenderSetup() // bietet den Neustart als Administrator an

@@ -994,6 +994,7 @@ func (a *app) defenderSetup() {
 	}
 	text := "Windows-Defender prüft jede gelesene und geschriebene Datei mit. Das bremst große Kopien stark, obwohl die Dateien schon auf dem Rechner sind.\n\n" +
 		"Eingeschaltet lässt Defender Medusa dauerhaft in Ruhe: Was Medusa öffnet oder schreibt, prüft er nicht mit. Quelle und Ziel nimmt Medusa zusätzlich aus, solange kopiert wird. Für alle anderen Programme bleibt Defender eingeschaltet. Ausschalten geht hier jederzeit wieder.\n\n" +
+		"⚠ Nur für eigene Dateien, denen du vertraust. Bei fremden Dateien bitte aus lassen, zum Beispiel fremde Festplatten, USB-Sticks oder Downloads aus unbekannter Quelle: Schadprogramme fallen beim Kopieren sonst nicht auf.\n\n" +
 		"Dafür sind einmalig Administratorrechte nötig."
 	if a.choose("Windows-Defender beschleunigen", text, false, "Einschalten", "Abbrechen") != 0 {
 		return

@@ -62,6 +62,9 @@ SPEZIALFUNKTIONEN
   • Bildvorschau, Ansichten umschaltbar (Details/Kurz/große Symbole),
     Miniaturgröße per Mausrad.
   • Windows-Defender beim Kopieren beschleunigen (fragt nach Admin).
+    SICHERHEIT: Ab Werk aus. Eingeschaltet prüft Defender nicht mit, was
+    Medusa kopiert. Das spart viel Prozessorleistung. Bei fremden Dateien
+    (fremde Platten, USB-Sticks, unbekannte Downloads) bitte AUS lassen.
 
 NEU IN 2.0
   • Echte GPU-Oberfläche mit lebendigem 3D-Wurzel-/Myzelgeflecht.
