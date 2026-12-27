@@ -1,0 +1,181 @@
+//go:build !windows
+
+package app
+
+import (
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+// Nur zum Entwickeln und Testen unter Linux.
+
+func lp(p string) string { return p }
+
+type ioFile struct {
+	f      *os.File
+	direct bool
+	closed bool
+}
+
+func openRead(path string, direct bool) (*ioFile, error) {
+	f, err := os.Open(path)
+	return &ioFile{f: f, direct: direct}, err
+}
+func openWrite(path string, size int64, direct bool) (*ioFile, error) {
+	f, err := os.Create(path)
+	if err == nil && size > 0 {
+		err = f.Truncate(size)
+	}
+	return &ioFile{f: f, direct: direct}, err
+}
+func (f *ioFile) readFull(b []byte) (int, error) {
+	n, err := io.ReadFull(f.f, b)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		err = nil
+	}
+	return n, err
+}
+func (f *ioFile) seek(off int64) error { _, err := f.f.Seek(off, 0); return err }
+func (f *ioFile) write(b []byte) error { _, err := f.f.Write(b); return err }
+func (f *ioFile) flush() error         { return f.f.Sync() }
+func (f *ioFile) finish(size int64, src *ioFile) error {
+	if err := f.f.Truncate(size); err != nil {
+		return err
+	}
+	f.closed = true
+	if err := f.f.Close(); err != nil {
+		return err
+	}
+	st, err := src.f.Stat()
+	if err != nil {
+		return err
+	}
+	return os.Chtimes(f.f.Name(), st.ModTime(), st.ModTime())
+}
+func (f *ioFile) close() {
+	if !f.closed {
+		f.closed = true
+		f.f.Close()
+	}
+}
+func allocAligned(n int) ([]byte, error) { return make([]byte, n), nil }
+func freeAligned([]byte)                 {}
+func replaceFile(a, b string) error      { return os.Rename(a, b) }
+func copyAttributes(a, b string)         {}
+func isDiskFull(err error) bool          { return errors.Is(err, syscall.ENOSPC) }
+func listDrives() []driveInfo {
+	f, t := freeSpace("/")
+	out := []driveInfo{{root: "/", label: "root", kind: "Fest", free: f, total: t}}
+	if os.Getenv("MEDUSA_DEMODRIVES") != "" {
+		for _, d := range demoDisks {
+			out = append(out, driveInfo{root: d.key, label: d.healthNote, kind: "Fest", free: d.bytes / 3, total: d.bytes})
+		}
+	}
+	out = append(out, phoneDrives(mtpDevices(), adbDevices())...) // MTP (hier nur Tests) und ADB
+	out = append(out, idevDevices()...)                           // iPhone/iPad über libimobiledevice
+	return out
+}
+func freeSpace(dir string) (int64, int64) {
+	var s syscall.Statfs_t
+	for syscall.Statfs(dir, &s) != nil {
+		if up := filepath.Dir(dir); up != dir {
+			dir = up
+			continue
+		}
+		return 0, 0
+	}
+	return int64(s.Bavail) * int64(s.Bsize), int64(s.Blocks) * int64(s.Bsize)
+}
+
+// demoDisks: nur zum Vorführen unter Linux (MEDUSA_DEMODRIVES).
+var demoDisks = []diskInfo{
+	{key: `C:\`, bus: "SATA", model: "Samsung SSD 850 EVO 500GB", healthNote: "System", bytes: 500e9},
+	{key: `D:\`, bus: "NVMe", model: "Samsung SSD 980", healthNote: "Spiele", bytes: 1e12},
+	{key: `F:\`, bus: "SATA", model: "ST8000DM004-2CX188", healthNote: "Daten 8 TB", bytes: 8e12, rotating: true},
+	{key: `G:\`, bus: "USB", conn: "USB 3.0", model: "ST10000DM0004", healthNote: "Archiv", bytes: 10e12, rotating: true},
+}
+
+func inspectDisk(path string) diskInfo {
+	if os.Getenv("MEDUSA_DEMODRIVES") != "" {
+		for _, d := range demoDisks {
+			if d.key == path {
+				return d
+			}
+		}
+	}
+	d := diskInfo{number: -1, key: "linux-" + filepath.VolumeName(path), health: healthUnknown}
+	_, d.bytes = freeSpace(path)
+	// Nur zum Vorführen unter Linux: MEDUSA_DEMOHEALTH setzt Beispielwerte.
+	switch os.Getenv("MEDUSA_DEMOHEALTH") {
+	case "good":
+		d.health, d.bus, d.healthNote = healthGood, "SATA", "12000 Betriebsstunden. keine umgelagerten Sektoren, SMART in Ordnung"
+	case "warn":
+		d.health, d.bus, d.rotating, d.healthNote = healthWarn, "SATA", true, "41000 Betriebsstunden. 7 umgelagerte/schwebende Sektoren – beobachten."
+	case "crit":
+		d.health, d.bus, d.rotating, d.healthNote = healthCrit, "USB", true, "SMART meldet einen drohenden Ausfall – Daten sofort sichern!"
+	}
+	return d
+}
+func osInit()           {}
+func keepAwake() func() { return func() {} }
+func recycle(paths []string) error {
+	return errors.New("nur unter Windows")
+}
+func openWith(string, bool) error   { return errors.New("nur unter Windows") }
+func windowsShell(string) *exec.Cmd { return nil }
+
+func fileMeta(fi os.FileInfo) (hidden, system, readonly bool, created time.Time) {
+	return false, false, false, time.Time{}
+}
+
+type sendItem struct{ name, target string }
+
+func sendToEntries() []sendItem        { return nil }
+func sendToRun(string, []string) error { return errors.New("nur unter Windows") }
+func mapiSend([]string) error          { return errors.New("nur unter Windows") }
+
+func spinDrive(string) error { return errors.New("nur unter Windows") }
+
+func getAttr(path string) (ro, hidden, system bool, err error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return false, false, false, err
+	}
+	return st.Mode()&0o200 == 0, false, false, nil
+}
+func setAttr(path string, ro, _, _ bool) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	m := st.Mode()
+	if ro {
+		m &^= 0o222
+	} else {
+		m |= 0o200
+	}
+	return os.Chmod(path, m)
+}
+func writable(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode()&0o200 != 0
+}
+
+func backgroundIO() {}
+func foregroundIO() {}
+
+func isDisk(root string) bool { return true }
+
+func isLocalDisk(root string) bool { return true }
+
+// measureAccess: unter Linux nur nachgestellt (MEDUSA_DEMOACCESS in ms).
+func measureAccess(string) (float64, bool) {
+	ms, _ := strconv.ParseFloat(os.Getenv("MEDUSA_DEMOACCESS"), 64)
+	return ms, ms > 0
+}

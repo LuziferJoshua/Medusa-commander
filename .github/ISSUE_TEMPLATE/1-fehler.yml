@@ -1,0 +1,45 @@
+name: 🐞 Fehler melden / Bug report
+description: Etwas klappt nicht, ist langsam oder stürzt ab.
+title: "[Fehler] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Danke fürs Testen! Fülle aus, was du weißt. English is fine too.
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du gemacht, was hast du erwartet, was kam stattdessen?
+    validations:
+      required: true
+  - type: input
+    id: stand
+    attributes:
+      label: Stand von Medusa
+      description: Steht oben links im Fenster.
+      placeholder: 27.12.2026 02:15
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows und PC
+      placeholder: Windows 11, 16 GB RAM, GTX 960
+  - type: input
+    id: geraet
+    attributes:
+      label: Handy oder Laufwerk
+      placeholder: Samsung A17 mit SD-Karte, USB 2.0
+  - type: dropdown
+    id: weg
+    attributes:
+      label: Worum geht es?
+      options: [Normale Kopie, Handy über USB-Debugging, Handy über MTP, Laufwerkstest, Sortieren oder Duplikate, Oberfläche oder Töne, Installation, Etwas anderes]
+  - type: textarea
+    id: log
+    attributes:
+      label: Protokoll oder Bild
+      description: |
+        Protokolle liegen in %AppData%\MedusaCommander (absturz-log.txt, mtp-log.txt).
+        Achtung: Alles hier ist öffentlich. Protokolle können Datei-, Benutzer- und Gerätenamen enthalten. Bitte vorher ansehen und Privates entfernen.

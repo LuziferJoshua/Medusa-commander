@@ -1,0 +1,87 @@
+===========================================================================
+  DATEN VON DEFEKTEN HANDYS RETTEN  —  Kurzanleitung für Medusa Commander
+===========================================================================
+
+WICHTIGSTE REGEL: VERSCHLÜSSELUNG
+---------------------------------
+Moderne Android-Handys (ab ~2016) verschlüsseln alle Nutzerdaten mit einem
+Schlüssel, der aus deiner Bildschirmsperre (PIN/Muster/Passwort) abgeleitet
+wird. Die Daten sind nur lesbar, wenn das Handy
+   1) hochgefahren  UND
+   2) mindestens einmal entsperrt
+wurde. Ohne Entsperren (oder ohne die PIN) kommt man an Fotos usw. NICHT heran
+– auch nicht über ein Roh-Abbild der Speicherchips. Das ist Absicht (Datenschutz).
+
+Daraus folgt: In fast allen Fällen muss das Gerät booten und einmal entsperrt
+werden. „Nur über Tastenkombi / ohne Hochfahren" bringt die Daten meist NICHT.
+
+
+FALL 1: DISPLAY KAPUTT, GERÄT LÄUFT SONST  (häufigster Fall)
+------------------------------------------------------------
+a) USB-Debugging war VORHER an + PC schon bestätigt:
+   -> Einfach anschließen. Medusa sieht das Gerät als „(ADB)" und sichert
+      alles – ganz ohne Bildschirm. FERTIG.
+
+b) USB-Debugging war NICHT an, oder Handy ist gesperrt:
+   Du musst es einmal bedienen/entsperren. Ohne funktionierendes Display:
+   -> USB-MAUS per OTG-Adapter anschließen (USB-C/Micro-USB-OTG). Damit kannst
+      du den Mauszeiger sehen... nur wenn das Display noch Bild zeigt. Zeigt es
+      gar kein Bild:
+   -> USB-C auf HDMI (wenn das Handy DisplayPort-Alt-Mode kann) an einen Monitor,
+      dann mit OTG-Maus/Tastatur bedienen.
+   -> Dann: entsperren, bei „USB" -> „Dateiübertragung/MTP" wählen ODER in den
+      Entwickleroptionen USB-Debugging aktivieren und am PC „Immer zulassen".
+   -> Danach greift Medusa per ADB (voller Zugriff) oder MTP zu.
+
+
+FALL 2: TOUCH KAPUTT, BILD OK
+-----------------------------
+-> USB-Maus per OTG anschließen und damit entsperren + MTP/USB-Debugging
+   einstellen. Rest wie oben.
+
+
+FALL 3: GERÄT BOOTET NICHT MEHR (Bootschleife / tot)
+----------------------------------------------------
+-> Recovery-Modus (meist Lauter + Power): Stock-Recovery bietet KEINEN
+   Dateizugriff. Nur eine Custom-Recovery (z. B. TWRP) könnte ADB/MTP bieten –
+   aber deren Installation braucht ein funktionierendes, entsperrtes Gerät,
+   und bei verschlüsselten Daten ist auch dort ohne PIN Schluss.
+-> Fastboot (meist Leiser + Power): kann KEINE Nutzerdaten lesen.
+-> EDL/Download-Modus: nur für Fachleute/Forensik; verschlüsselte Daten
+   bleiben ohne PIN unlesbar.
+-> Realistisch: Ist nur z. B. das Display tot, Hauptplatine aber heil, kann
+   eine Werkstatt das Display temporär tauschen/anschließen, einmal entsperren
+   und die Daten dann per Medusa (ADB/MTP) sichern.
+
+
+TIPP: STATUS PRÜFEN
+-------------------
+Weißt du nicht, woran es hängt? Menü „Befehle › Defektes Display: Handy-Status
+prüfen" zeigt, ob ein Handy per USB anliegt und in welchem Zustand:
+ • „bereit"            -> sofort sichern (ADB).
+ • „wartet auf Freigabe" -> am Handy „USB-Debugging zulassen" bestätigen
+                           (ohne Display: OTG-Maus / Monitor).
+ • „offline"           -> Kabel/Port wechseln, neu einstecken.
+ • „kein Gerät"        -> MTP-Modus am Handy wählen oder USB-Debugging an.
+Bei einem bereiten Gerät kann Medusa es dort auch gleich in den
+Dateiübertragungs-Modus schalten (damit es zusätzlich im Explorer erscheint).
+
+
+SO SICHERST DU MIT MEDUSA (sobald das Gerät erreichbar ist)
+-----------------------------------------------------------
+1) Handy anschließen; Medusa zeigt es neben den Laufwerken
+   („Modell · Speicher (ADB)" oder „… (MTP)").
+2) Links das Gerät öffnen, rechts einen Zielordner auf dem PC.
+3) Oben „★ GANZES MEDIUM KOPIEREN (alles)" anklicken  ODER
+   F5 auf markierte Ordner  ODER
+   Menü „Befehle › Gerät komplett sichern".
+4) WICHTIG: Während der Übertragung das Handy NICHT gleichzeitig im
+   Windows-Explorer öffnen (MTP verträgt nur einen Zugriff).
+
+VORBEUGEN (für die Zukunft)
+---------------------------
+- USB-Debugging aktiviert lassen und den eigenen PC mit „Immer zulassen"
+  bestätigen – dann rettet ADB die Daten auch bei kaputtem Display.
+- Regelmäßige Cloud-/PC-Sicherung (Google Fotos, Komplett-Backup in Medusa).
+
+                                        ✦ LUCIFER JOSHUA · I AM! ✦

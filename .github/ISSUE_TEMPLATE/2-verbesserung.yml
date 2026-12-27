@@ -1,0 +1,15 @@
+name: 💡 Verbesserung vorschlagen / Feature request
+description: Eine Idee oder ein Wunsch.
+title: "[Idee] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idee
+    attributes:
+      label: Was soll Medusa können oder besser machen?
+    validations:
+      required: true
+  - type: textarea
+    id: wozu
+    attributes:
+      label: Wobei hilft dir das?

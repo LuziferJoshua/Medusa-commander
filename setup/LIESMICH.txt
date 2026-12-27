@@ -1,0 +1,135 @@
+╔══════════════════════════════════════════════════════════════════════╗
+║   MEDUSA COMMANDER 2.0        ✦ LUCIFER JOSHUA · I AM! ✦              ║
+║   Der lebendige Dateimanager mit echter GPU-Oberfläche               ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+Ein Datei- und Kopierprogramm im Stil des klassischen Norton Commander –
+jetzt als echtes Windows-Programm mit GPU-animierter Oberfläche.
+Gebaut, um große Festplatten (auch SMR, z. B. Seagate Barracuda 7/10 TB)
+OHNE den Cache-Einbruch zu kopieren, der den Windows-Explorer von
+~150 MB/s auf ~150 KB/s abstürzen lässt.
+
+
+────────────────────────────────────────────────────────────────────────
+  ⚠  WICHTIGER HINWEIS · HAFTUNGSAUSSCHLUSS
+────────────────────────────────────────────────────────────────────────
+  Medusa Commander arbeitet HARDWARENAH: direkter Datenträgerzugriff,
+  Laufwerks- und Belastungstests, SMART-Abfragen, Laufwerk-Schlafsteuerung
+  und zeitweises Aussetzen des Windows-Defenders beim Kopieren.
+
+  Die Nutzung erfolgt AUF EIGENE GEFAHR. Für Schäden an Hardware,
+  Datenverlust, Ausfallzeiten oder sonstige unmittelbare oder mittelbare
+  Folgeschäden wird KEINE HAFTUNG übernommen.
+
+  Lege vor großen Verschiebe-, Lösch- oder Sortiervorgängen Sicherungs-
+  kopien an. Teste zuerst mit unkritischen Daten.
+────────────────────────────────────────────────────────────────────────
+
+
+BETA – BITTE TESTEN UND BERICHTEN
+  Diese Fassung ist eine Beta. Fehler, Abstürze und Ideen bitte auf der
+  GitHub-Seite des Projekts unter „Issues“ melden. Dabei helfen: Stand
+  (steht oben links im Fenster), Windows-Version, Gerät und was du zuletzt
+  gemacht hast. Protokolle liegen in %AppData%\MedusaCommander
+  (absturz-log.txt, mtp-log.txt). Vor dem Hochladen bitte ansehen: Sie
+  können Datei- und Gerätenamen enthalten.
+
+SCHNELLSTART
+  1. Setup ausführen, danach Medusa Commander starten.
+  2. Beim ersten Start fragt Medusa, ob es die Laufwerke einmalig
+     vermessen soll ("Jetzt optimieren?"). Empfohlen – dauert 1–2 min
+     je Platte, hinterlässt keine Testdateien.
+  3. Kopieren: Dateien markieren (Einfg / Leertaste / Maus) und F5.
+
+BEDIENUNG (wie Norton Commander)
+  Tab .......... Spalte wechseln         F3 ....... Ansehen
+  Pfeile/Maus .. bewegen                 F4 ....... Bearbeiten
+  Enter/Doppelk. Ordner öffnen           F5 ....... Kopieren
+  .. / Rücktaste eine Ebene hoch         F6 ....... Umbenennen/Verschieben
+  Einfg/Leer ... markieren               F7 ....... Neuer Ordner
+  F2 ........... Medusa-Menü             F8 ....... Löschen (Papierkorb)
+  F9 ........... Menüleiste              F10 ...... Beenden
+
+SPEZIALFUNKTIONEN
+  • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
+    einstellbar, Autokalibrierung je Laufwerk.
+  • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung
+    (HDD/SSD/USB/CD/Netzwerk/RAM-Disk).
+  • Duplikate finden (exakte Größe, dann Hash; Medientyp-Modus).
+  • Sortieren / Einordnen: Musik nach Genre/Interpret/Titel,
+    Dateien nach Datum (Jahr/Quartal/Monat/Woche/Tag) als Baumstruktur.
+  • Dateisuche nach Name, Größe, Datum (von/bis).
+  • Bildvorschau, Ansichten umschaltbar (Details/Kurz/große Symbole),
+    Miniaturgröße per Mausrad.
+  • Windows-Defender beim Kopieren beschleunigen (fragt nach Admin).
+
+NEU IN 2.0
+  • Echte GPU-Oberfläche mit lebendigem 3D-Wurzel-/Myzelgeflecht.
+  • Zwei Schieberegler unten rechts:
+      – Dichte: wie viele Wurzeln/Würmer gleichzeitig leben. Folgt direkt dem
+        Regler; wird es zu viel für die Grafikkarte, überspringt das Programm
+        Frames (die Bewegung bleibt dabei zeitrichtig) – es regelt nichts
+        automatisch nach.
+      – Tempo: Animationsgeschwindigkeit (von langsam bis schnell).
+      – Detail: Dichte und Schärfe der Glieder (wie Wurm-/Raupensegmente).
+        Links wenige, weiche Glieder – rechts viele, feine, scharf
+        eingeschnürte Glieder. Jedes Glied beult aus und schnürt am Gelenk ein,
+        eine peristaltische Welle läuft wie bei einem echten Wurm hindurch.
+      Beim Ziehen zappelt das Geflecht leicht, so sieht man die Grafikleistung
+      (FPS) live.
+  • Medusa-Kopf als Symbol in Titelleiste, Taskleiste und System-Tray.
+  • Animation ruhig im Leerlauf, schnell/unruhig bei Arbeitsvorgängen.
+  • System-Tray mit Autostart: Medusa startet mit Windows ins Tray,
+    Klick aufs Symbol öffnet das Fenster, das „X" minimiert ins Tray.
+  • Explorer-Rechtsklick: „Medusa › Kopieren nach …" und
+    „Medusa › Orchestrieren …" auf Ordnern und Laufwerken.
+  • Merkt sich die zuletzt genutzten Laufwerke und Verzeichnisse.
+  • Neues Gerät erkannt (USB-Stick, Speicherkarte, externe Platte, Handy im
+    Datenträgermodus): Medusa fragt automatisch „Gerät testen? Schnell /
+    Ausführlich / Nein". Ohne Test kopiert Medusa nur EINE Datei gleichzeitig
+    – sicher für Handys/USB/Karten, die bei mehreren gleichzeitig abschmieren
+    oder verweigern. Die Wahl wird je Gerät gemerkt (auch beim Wiederanstecken,
+    Schlüssel = Datenträger-Seriennummer).
+  • Bildvorschau (Maus über eine Bilddatei): echtes, gestochen scharfes Bild
+    über die GPU – keine groben Pixelblöcke mehr; Größe per Mausrad.
+  • Verlauf-Button je Spalte (oben links „Verlauf▾"): springt direkt in die
+    zuletzt bearbeiteten (bis zu 10) Arbeitsverzeichnisse – nur Ordner, in
+    denen wirklich gearbeitet wurde (kopiert/verschoben/gelöscht/sortiert/
+    angelegt), nicht bloß aufgerufene. Auch im Menü (F2) „Arbeitsverlauf …".
+  • Sonderauswahl am Laufwerk-Root: Desktop, Eigene Dateien, Downloads,
+    Bilder, Benutzerordner – sofern auf dem Laufwerk vorhanden.
+
+HANDYS & GERÄTE (neben den Laufwerksbuchstaben)
+  • MTP (Android/Geräte ohne USB-Debugging): je Speicher getrennt, mit
+    Schnellzugriffen (Kamera/Bilder/Downloads/Musik/WhatsApp) und Sammelordnern
+    („Alle Bilder/Videos/…"). F5 kopiert Datei für Datei (Ordner werden am Ziel
+    nachgebaut).
+  • ADB-Automatik (Android mit aktivem USB-Debugging): voller Zugriff, sehr
+    schnelles rekursives Durchsuchen. F5 sichert ganze Ordner zuverlässig per
+    „adb pull", F5 andersherum per „adb push". Voraussetzung: adb (Platform-
+    Tools) – das Setup kann sie laden und neben die EXE legen.
+  • Apple (iPhone/iPad über libimobiledevice): erscheint als „Name (Apple)".
+    Durchsuchbar sind die Medien (DCIM/Fotos & Videos, Sprachmemos, Downloads);
+    F5 sichert Fotos/Videos auf den PC. „Gerät komplett sichern" zieht ein
+    vollständiges Backup (idevicebackup2). Ohne Jailbreak kein Zugriff aufs ganze
+    Dateisystem. Unter Windows zusätzlich Apples USB-Treiber nötig (Apple-Geräte-
+    App bzw. iTunes). Läuft auch auf dem Mac (libimobiledevice ist dort nativ).
+  • Ein-Klick-Komplett-Backup: Menü „Befehle › Gerät komplett sichern" sichert
+    jedes Gerät-Speichermedium rekursiv in einen eigenen benannten Unterordner.
+
+TRAY-MENÜ (Rechtsklick auf das Symbol)
+  Öffnen · Mit Windows starten · Explorer-Rechtsklick · Beenden
+
+SYSTEMANFORDERUNGEN
+                 Mindestens                  Empfohlen
+  Windows ...... 10 oder 11, 64 Bit          10 oder 11, 64 Bit
+  Prozessor .... 2 Kerne                     4 Kerne oder mehr
+  Arbeitssp. ... 8 GB                        16 GB
+  Grafik ....... DirectX 11, auch im         GeForce GTX 960 oder
+                 Prozessor eingebaut         besser für den animierten
+                                             Hintergrund
+  Speicherplatz  100 MB                      100 MB
+  Auf schwachen PCs den Hintergrund auf „Standbild“ stellen (Medusa-Menü,
+  F2). Dann ruht die Grafikkarte.
+
+  ✦ LUCIFER JOSHUA · I AM! ✦
