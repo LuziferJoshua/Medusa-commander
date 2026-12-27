@@ -71,6 +71,8 @@ var btnHelps = map[string]string{
 	"Handy angesteckt|Nein":                            "Kein Test. Kopieren geht auch so.",
 	"Datenmodus aktivieren":                            "Schaltet am Handy die Dateiübertragung ein, obwohl der Bildschirm nicht geht.\n⚠ Die Verbindung bricht dabei kurz ab. Meldet sich das Handy nicht zurück, einmal neu anstecken.",
 	"Nur so lassen":                                    "Es bleibt bei USB-Debugging, Kopieren geht auch damit.",
+	"Defekte retten": "Liest die defekten Dateien noch einmal und nimmt alles, was die Platte noch hergibt. Unlesbare Stellen bleiben leer.\n⚠ Das strengt eine kranke Platte an. Zuerst alles Gesunde kopieren.",
+	"Retten":         "Fängt an. Mit Esc hörst du auf, fertige Dateien bleiben.",
 	"Kopie anlegen":                                    "Liest das Video durch und schreibt daneben eine neue Datei mit allem, was noch in Ordnung ist. Das Original bleibt unverändert.",
 	"Vorbild auswählen":                                "Zeigt die heilen Videos aus diesem Ordner und aus der anderen Spalte.",
 	"Überspringen":                                     "Dieses Video bleibt, wie es ist.",

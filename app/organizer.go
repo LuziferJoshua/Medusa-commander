@@ -165,6 +165,13 @@ func sameField(v *int) field {
 		"Gilt, wenn am Ziel schon eine Datei mit diesem Namen, aber anderem Inhalt liegt. Gleicher Inhalt kommt nie doppelt. Heißen zwei neue Dateien gleich, wird immer nummeriert, damit keine verloren geht.\n⚠ Bei überschreiben und neuere Version bleibt ist die alte Fassung am Ziel endgültig weg."}
 }
 
+// sameStamp: Unter diesem Namen liegt schon eine Datei mit gleicher Größe und gleichem Datum.
+// Die hat Medusa beim letzten Mal kopiert, alles noch einmal zu lesen lohnt nicht.
+func sameStamp(a, b fs.FileInfo) bool {
+	d := a.ModTime().Sub(b.ModTime())
+	return a.Size() == b.Size() && d < 2*time.Second && d > -2*time.Second
+}
+
 // newerThan: Sekundengenau, manche Laufwerke runden auf 2 s.
 func newerThan(a, b time.Time) bool { return a.Sub(b) > 2*time.Second }
 
@@ -846,6 +853,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		}
 		return h
 	}
+	same := func(a, b string) bool { h := sum(a); return h != "" && h == sum(b) }
 	last := begun
 	tell := func(dir string) {
 		if now.dir = dir; time.Since(last) > 200*time.Millisecond {
@@ -993,7 +1001,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		for _, d := range before {
 			if old := filepath.Join(d, name); j.way == byKind && d != dir && !samePath(old, path) && !inSrc(old) {
 				if st, err := rdLstat(old); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
-					if h := sum(path); h != "" && h == sum(old) {
+					if sameStamp(in, st) || same(path, old) {
 						found.hit(&found.same, "same", path)
 						p.skip(path, in.Size(), -1, stTwin)
 						return nil
@@ -1041,7 +1049,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				return nil
 			}
 			if size == in.Size() {
-				if h := sum(path); h != "" && h == sum(there) {
+				if old != nil && sameStamp(in, old) || same(path, there) {
 					found.hit(&found.same, "same", path)
 					p.skip(path, in.Size(), -1, stTwin)
 					return nil

@@ -318,8 +318,25 @@ func (e *extFS) data(no uint64, at int64, p []byte) error {
 	if len(p) == 0 {
 		return nil
 	}
-	return readAll(e.dev, p, int64(no)*e.bs+at)
+	if n, err := e.dev.ReadAt(p, int64(no)*e.bs+at); n < len(p) {
+		if err == nil || err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		if len(jrnl) > 0 {
+			return err
+		}
+		return extSome{n, err}
+	}
+	return nil
 }
+
+// extSome: Lesefehler, aber die ersten n Byte sind gelesen.
+type extSome struct {
+	n int
+	error
+}
+
+func (e extSome) Unwrap() error { return e.error }
 
 func readAll(r io.ReaderAt, p []byte, off int64) error {
 	n, err := r.ReadAt(p, off)
@@ -583,6 +600,10 @@ func (e *extFS) readAt(in *extInode, p []byte, off int64) (int, error) {
 		if no == 0 {
 			clear(part)
 		} else if err := e.data(no, in, part); err != nil {
+			var some extSome
+			if errors.As(err, &some) { // bis zur kaputten Stelle ist alles da
+				return done + some.n, some.error
+			}
 			return done, err
 		}
 		done += int(take)

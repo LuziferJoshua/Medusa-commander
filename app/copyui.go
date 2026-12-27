@@ -757,8 +757,29 @@ func (a *app) showReport(r jobReport) {
 	if r.hasLog {
 		btn = append(btn, "Protokoll")
 	}
-	if a.choose(r.title, r.text, r.bad, btn...) == 1 {
-		a.view(r.log)
+	l, twins := r.task.unreadable()
+	if twins > 0 {
+		r.text += fmt.Sprintf("\n\nGute Nachricht: %d nicht lesbare Dateien gibt es noch einmal, mit gleichem Namen und gleicher Größe. Diese Fassung ist lesbar und liegt am Ziel.", twins)
+	}
+	if len(l) > 0 {
+		btn = append(btn, salvBtn)
+		r.text += fmt.Sprintf("\n\n%d Dateien ließen sich nicht ganz lesen. „%s“ holt davon alles, was noch geht.", len(l), salvBtn)
+	}
+	for {
+		k := a.choose(r.title, r.text, r.bad, btn...)
+		if k <= 0 {
+			return
+		}
+		if btn[k] == salvBtn {
+			if a.salvageAll(l, "dorthin, wo sie bei der Kopie hingehört hätten") {
+				return
+			}
+		} else {
+			a.view(r.log)
+			if len(l) == 0 {
+				return
+			}
+		}
 	}
 }
 

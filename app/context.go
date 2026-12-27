@@ -159,7 +159,17 @@ func (a *app) context(i, px, py int) {
 		}
 		items = append(items, fixItem)
 	}
+	if !e.dir && !e.up && !isPhonePath(path) {
+		if !media && !isVideo(path) {
+			items = append(items, "")
+		}
+		items = append(items, salvMenu)
+	}
 	n := a.popup(px, py, items)
+	if n >= 0 && n < len(items) && items[n] == salvMenu {
+		a.salvageChosen(p)
+		return
+	}
 	if n >= 0 && n < len(items) && items[n] == fixItem {
 		a.fixVideos(p)
 		return
