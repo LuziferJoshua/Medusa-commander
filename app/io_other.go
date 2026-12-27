@@ -129,6 +129,8 @@ func freeAligned([]byte)                 {}
 func replaceFile(a, b string) error      { return fsRename(a, b) }
 func copyAttributes(a, b string)         {}
 func isLocked(err error) bool            { return errors.Is(err, syscall.ETXTBSY) }
+func isShaky(error) bool                 { return false }
+func isGone(error) bool                  { return false }
 func isDefect(err error) bool            { return errors.Is(err, syscall.EIO) }
 func isNameErr(err error) bool {
 	return errors.Is(err, errExtLong) || errors.Is(err, syscall.ENAMETOOLONG)

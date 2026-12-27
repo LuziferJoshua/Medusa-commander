@@ -662,6 +662,8 @@ func (a *app) key(k *tcl.EventKey) {
 		a.hidden = !a.hidden
 	case key == tcl.KeyTab || key == tcl.KeyBacktab:
 		a.act = 1 - a.act
+	case key == tcl.KeyCtrlA:
+		p.markAll(true)
 	case key == tcl.KeyCtrlU:
 		a.p[0], a.p[1] = a.p[1], a.p[0]
 	case key == tcl.KeyCtrlW:
@@ -1480,6 +1482,7 @@ func (a *app) menus() (names []string, menus [][]item) {
 		{"Attribute ändern ...", "", func() { a.attributes(p()) }},
 		{"Senden an ...", "", func() { a.sendToMenu(p(), 4, 2) }},
 		{"Eigenschaften", "", func() { a.properties(p()) }}, {},
+		{markAllText, "Strg+A", func() { p().markAll(true) }}, {unmarkText, "", func() { p().markAll(false) }},
 		{"Gruppe markieren", "+", func() { a.group(p(), '+') }}, {"Markierung aufheben", "-", func() { a.group(p(), '-') }},
 		{"Markierung umkehren", "*", func() { a.group(p(), '*') }}, {}, {"Beenden", "F10", a.press(tcl.KeyF10, 0)},
 	}, {
@@ -1681,7 +1684,7 @@ func BuildStamp() string {
 func (a *app) help() {
 	a.message("Medusa Commander "+version+" · Stand "+BuildStamp(), strings.Join([]string{
 		"Tab Fenster wechseln        Enter öffnen/starten",
-		"Einfg/Leertaste markieren   + - * Gruppe markieren",
+		"Einfg/Leertaste markieren   + - * Gruppe   Strg+A alles markieren",
 		"Alt+F1/Alt+F2 Laufwerk      Alt+Buchstabe schnell suchen",
 		"F3 Ansehen  F4 Bearbeiten   F5 Kopieren  F6 Umben./Verschieben",
 		"F7 Ordner   F8 Löschen      F9 Menü      F10 Ende",

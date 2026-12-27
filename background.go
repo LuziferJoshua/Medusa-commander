@@ -30,6 +30,7 @@ func (g *game) drawBackground(screen *ebiten.Image, q, sw, sh int) {
 	screen.Fill(bgColor)
 	if q != app.BgStill {
 		g.dropStill()
+		g.aiFree = false
 		g.ensureNest(sw, sh)
 		g.nest.low = q == app.BgLow
 		g.nest.draw(screen, whiteImg)
@@ -59,6 +60,11 @@ func (g *game) drawBackground(screen *ebiten.Image, q, sw, sh int) {
 			runtime.GC()
 			debug.FreeOSMemory()
 		}()
+	}
+	if ai := app.BgNotice() != "" && !g.live(); ai != g.aiFree {
+		if g.aiFree = ai; ai {
+			g.freeForAI()
+		}
 	}
 	op := &ebiten.DrawImageOptions{}
 	if b := g.bgImg.Bounds(); b.Dx() != sw || b.Dy() != sh { // gespeichertes Bild anderer Größe
@@ -123,7 +129,7 @@ type drawSig struct {
 	tiles                             int64
 	drag, live                        bool
 	prevOn                            bool
-	prevPath                          string
+	prevPath, notice                  string
 	px, py, pw, ph                    int
 	run                               float64 // Lauftext: so weit ist er gerückt
 	vseq                              int     // laufende Video-Voransicht: neues Bild = neu zeichnen
@@ -136,7 +142,7 @@ func (g *game) unchanged(gw, gh, cx, cy, sw, sh, q int) bool {
 	on, path, px, py, pw, ph := app.PreviewState()
 	s := drawSig{sw: sw, sh: sh, gw: gw, gh: gh, cx: cx, cy: cy, mx: mx, my: my, q: q,
 		drag: g.densDrag || g.detDrag || g.spdDrag, live: g.live() || g.nest != nil,
-		prevOn: on, prevPath: path, px: px, py: py, pw: pw, ph: ph}
+		prevOn: on, prevPath: path, notice: app.BgNotice(), px: px, py: py, pw: pw, ph: ph}
 	if on && app.IsVideo(path) {
 		s.vseq = app.VideoFrame(path, 0, nil)
 	}

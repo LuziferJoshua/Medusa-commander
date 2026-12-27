@@ -73,14 +73,42 @@ func (a *app) popup(px, py int, items []string) int {
 	}
 }
 
+const (
+	markAllText = "Alles markieren"
+	unmarkText  = "Alle Markierungen aufheben"
+)
+
+// markAll markiert alle Dateien und Ordner der Spalte oder hebt alles auf. „..“,
+// Laufwerke, Medusas eigene Verknüpfungen (» Bilder) und Verweise auf andere Ordner
+// bleiben frei. Im Verzeichnisbaum gilt es nur für die Ordner neben dem Cursor.
+func (p *panel) markAll(on bool) (n int) {
+	dir := func(e *entry) string { return strings.ToLower(filepath.Dir(p.full(*e))) }
+	at := ""
+	if c := p.current(); p.tree && c != nil {
+		at = dir(c)
+	}
+	for i := range p.entries {
+		e := &p.entries[i]
+		e.mark = on && !e.up && !e.quick && !e.drive && !(e.link && e.dir) && (!p.tree || dir(e) == at)
+		if e.mark {
+			n++
+		}
+	}
+	return n
+}
+
 // contextEmpty ist das Rechtsklick-Menü für eine freie Stelle der Spalte.
 func (a *app) contextEmpty(i, px, py int) {
-	switch a.popup(px, py, []string{"Neuer Ordner ...", "Dateien sortieren ...", "", "Aktualisieren"}) {
+	switch a.popup(px, py, []string{markAllText, unmarkText, "", "Neuer Ordner ...", "Dateien sortieren ...", "", "Aktualisieren"}) {
 	case 0:
-		a.mkdir()
+		a.p[i].markAll(true)
 	case 1:
-		a.organize()
+		a.p[i].markAll(false)
 	case 3:
+		a.mkdir()
+	case 4:
+		a.organize()
+	case 6:
 		a.reload()
 	}
 }
@@ -113,7 +141,7 @@ func (a *app) context(i, px, py int) {
 		return
 	}
 	other := a.p[1-i].path
-	items := []string{"Ansehen", "Bearbeiten", "",
+	items := []string{markAllText, unmarkText, "", "Ansehen", "Bearbeiten", "",
 		"Kopieren  → " + tail(other, 24), "Verschieben → " + tail(other, 24), "Dateien sortieren ...", "",
 		"Umbenennen", "Durchnummerieren ...", "Attribute ändern ...", "Senden an ...", "", "Löschen", "", "Eigenschaften"}
 	path := p.full(*e)
@@ -127,32 +155,36 @@ func (a *app) context(i, px, py int) {
 	}
 	switch a.popup(px, py, items) {
 	case 0:
-		a.viewOrEnter()
+		p.markAll(true)
 	case 1:
+		p.markAll(false)
+	case 3:
+		a.viewOrEnter()
+	case 4:
 		if lxIs(p.path) {
 			a.message("Linux-Partition", "Andere Programme kommen nicht an diese Datei heran.\nBitte mit F5 herauskopieren, bearbeiten und wieder zurückkopieren.")
 		} else if !e.dir && !a.readOnly(p.path) {
 			a.fault(openWith(p.full(*e), true))
 		}
-	case 3:
+	case 6:
 		a.copyChosen(false)
-	case 4:
-		a.copyChosen(true)
-	case 5:
-		a.organizeChosen(p)
 	case 7:
-		a.renameEntry(p, p.current())
+		a.copyChosen(true)
 	case 8:
-		a.numberFiles(p)
-	case 9:
-		a.attributes(p)
+		a.organizeChosen(p)
 	case 10:
-		a.sendToMenu(p, px, py)
+		a.renameEntry(p, p.current())
+	case 11:
+		a.numberFiles(p)
 	case 12:
+		a.attributes(p)
+	case 13:
+		a.sendToMenu(p, px, py)
+	case 15:
 		a.remove()
-	case 14:
+	case 17:
 		a.properties(p)
-	case 16:
+	case 19:
 		if isAudio(path) {
 			a.cfg.NoAudioPrev = !a.cfg.NoAudioPrev
 			a.cfg.save()

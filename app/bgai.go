@@ -1,6 +1,11 @@
 package app
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -8,13 +13,22 @@ import (
 
 // Rechnet auf dem PC gerade eine KI (Ollama, LM Studio ...), geht der 3D-Hintergrund
 // sofort auf Standbild: Die Grafikkarte gehört dann ganz dem Sprachmodell. Ist es
-// wieder entladen, laufen die Würmer weiter. Medusa sieht dafür nur nach, welche
-// Programme laufen.
+// wieder entladen, laufen die Würmer weiter.
+//
+// Ollama nach geladenen Modellen zu fragen, wäre zu spät: Es nennt sie erst, wenn sie
+// fertig geladen sind. Da ist längst entschieden, wie viel davon auf die Grafikkarte
+// kommt und wie viel der Prozessor rechnen muss. Darum zählen schon die ersten
+// Anzeichen: ein neuer Aufruf von ollama, Rechenzeit in ollama.exe, der Hilfsprozess
+// fürs Laden und ein Sprung beim Grafikspeicher.
 
 const (
-	aiEvery = 3 * time.Second
+	aiEvery = 500 * time.Millisecond
 	aiGone  = 10 * time.Second // so lange nichts mehr zu sehen: Animation läuft wieder
-	aiBig   = 2 << 30          // ab so viel Speicher ist ein Modell geladen
+	aiHint  = 20 * time.Second // so lange gilt ein Anzeichen, dann muss ein Modell da sein
+	aiBig   = 2 << 30          // ab so viel Arbeitsspeicher ist ein Modell geladen
+	aiGPU   = 600 << 20        // ab so viel Grafikspeicher ebenso
+	aiJump  = 1 << 30          // so viel Grafikspeicher auf einmal nimmt sonst nur ein Spiel
+	aiCPU   = 0.25             // so viel eines Kerns: Ollama tut etwas
 )
 
 type procInfo struct {
@@ -25,17 +39,28 @@ type procInfo struct {
 // aiRunners laufen nur, solange ein Modell geladen ist.
 var aiRunners = []struct{ start, title string }{
 	{"llama-server", "llama.cpp"}, {"llama-cli", "llama.cpp"}, {"llama-run", "llama.cpp"}, {"llama-mtmd-cli", "llama.cpp"}, {"llama-bench", "llama.cpp"},
+	{"com.docker.llama-server", "Docker Model Runner"}, {"llama-box", "llama-box"}, {"whisper-server", "whisper.cpp"}, {"whisper-cli", "whisper.cpp"},
+	{"sd-server", "stable-diffusion.cpp"}, {"sd-cli", "stable-diffusion.cpp"}, {"mistralrs-server", "mistral.rs"},
 	{"ollama_llama_server", "Ollama"}, {"koboldcpp", "KoboldCpp"}, {"llamafile", "llamafile"},
 }
 
 // aiHosts laufen auch ohne Modell. Dann verrät es nur der Speicher.
 var aiHosts = map[string]string{
 	"lm studio.exe": "LM Studio", "llmster.exe": "LM Studio", "gpt4all.exe": "GPT4All", "jan.exe": "Jan", "cortex-server.exe": "Jan", "inference.service.agent.exe": "Foundry Local",
+	"msty.exe": "Msty", "anythingllm.exe": "AnythingLLM", "backyard ai.exe": "Backyard AI", "tabby.exe": "Tabby", "local-ai.exe": "LocalAI", "nexa.exe": "Nexa",
+	"lemonade-server.exe": "Lemonade", "lemonade-router.exe": "Lemonade", "flm.exe": "FastFlowLM", "koboldai.exe": "KoboldAI", "comfyui.exe": "ComfyUI",
+}
+
+// aiSee: was sich über einzelne Prozesse erfragen lässt.
+type aiSee struct {
+	mem func(pid uint32) uint64        // Arbeitsspeicher
+	cpu func(pid uint32) time.Duration // bisherige Rechenzeit
+	gpu map[uint32]uint64              // Grafikspeicher auf der Karte, auf der Medusa läuft, nil = gerade nicht gemessen
+	far map[uint32]uint64              // auf allen anderen Karten
 }
 
 // aiFind: das Programm, in dem gerade ein Sprachmodell geladen ist, "" = keines.
-// mem: so viel Speicher belegt ein Prozess.
-func aiFind(l []procInfo, mem func(pid uint32) uint64) string {
+func aiFind(l []procInfo, see aiSee) string {
 	ollama := map[uint32]bool{}
 	for _, p := range l {
 		if strings.EqualFold(p.name, "ollama.exe") {
@@ -43,9 +68,12 @@ func aiFind(l []procInfo, mem func(pid uint32) uint64) string {
 		}
 	}
 	for _, p := range l {
+		if see.far[p.pid] >= aiGPU && see.gpu[p.pid] < aiGPU/2 {
+			continue // rechnet auf einer anderen Karte, Medusa stört dort nicht
+		}
 		n := strings.ToLower(p.name)
 		// Ollama wartet immer im Hintergrund. Erst fürs Modell startet es sich selbst noch einmal.
-		if ollama[p.pid] && ollama[p.parent] && p.pid != p.parent {
+		if ollama[p.pid] && (ollama[p.parent] && p.pid != p.parent || see.gpu[p.pid] >= aiGPU) {
 			return "Ollama"
 		}
 		for _, r := range aiRunners {
@@ -53,15 +81,78 @@ func aiFind(l []procInfo, mem func(pid uint32) uint64) string {
 				return r.title
 			}
 		}
-		if t := aiHosts[n]; t != "" && mem(p.pid) >= aiBig {
+		if t := aiHosts[n]; t != "" && (see.gpu[p.pid] >= aiGPU || see.mem(p.pid) >= aiBig) {
 			return t
 		}
 	}
 	return ""
 }
 
+// aiWatch merkt sich, was vorher war: Erst der Vergleich zeigt die frühen Anzeichen.
+type aiWatch struct {
+	at     time.Time
+	ollama map[uint32]time.Duration // ollama.exe → Rechenzeit
+	gpu    map[uint32]uint64
+	far    map[uint32]uint64
+	big    map[uint32]string // hat auf einmal viel Grafikspeicher genommen und behält ihn
+	hint   time.Time         // bis dahin gilt das letzte Anzeichen
+	name   string
+	llm    bool // ein bekanntes KI-Programm, sonst nur eines mit viel Grafikspeicher
+	seen   time.Time
+}
+
+// add nimmt eine Momentaufnahme und liefert, was gerade rechnet, "" = nichts.
+func (w *aiWatch) add(now time.Time, l []procInfo, see aiSee, me uint32) string {
+	if see.gpu == nil {
+		see.gpu, see.far = w.gpu, w.far
+	}
+	name := aiFind(l, see)
+	cpu, big := map[uint32]time.Duration{}, map[uint32]string{}
+	var used time.Duration
+	fresh := false
+	for _, p := range l {
+		if strings.EqualFold(p.name, "ollama.exe") {
+			t := see.cpu(p.pid)
+			was, known := w.ollama[p.pid]
+			cpu[p.pid] = t
+			if fresh = fresh || !known; known {
+				used += max(t-was, 0)
+			}
+		}
+		if g, was := see.gpu[p.pid], w.gpu[p.pid]; p.pid != me && w.gpu != nil && !strings.EqualFold(p.name, "dwm.exe") {
+			if g >= was+aiJump || w.big[p.pid] != "" && g >= aiJump/2 {
+				big[p.pid] = strings.TrimSuffix(p.name, filepath.Ext(p.name))
+			}
+		}
+	}
+	if gap := now.Sub(w.at); !w.at.IsZero() && gap < time.Minute && (fresh || float64(used) >= aiCPU*float64(gap)) {
+		w.hint = now.Add(aiHint)
+	}
+	w.at, w.ollama, w.gpu, w.far, w.big = now, cpu, see.gpu, see.far, big
+	if name != "" {
+		w.hint = time.Time{} // hat sich bestätigt
+	} else if now.Before(w.hint) {
+		name = "Ollama"
+	}
+	llm := name != ""
+	if name == "" && len(big) > 0 {
+		name = big[slices.Min(slices.Collect(maps.Keys(big)))]
+	}
+	if name != "" {
+		w.name, w.llm, w.seen = name, llm, now
+	} else if now.Sub(w.seen) >= aiGone { // beim Wechsel des Modells nicht hin und her
+		w.name = ""
+	}
+	return w.name
+}
+
+type aiNow struct {
+	name string
+	llm  bool
+}
+
 var (
-	bgAI    atomic.Pointer[string] // dieses Programm rechnet, nil = keines
+	bgAI    atomic.Pointer[aiNow] // dieses Programm rechnet, nil = keines
 	bgAIOff atomic.Bool
 	bgHand  atomic.Bool // währenddessen von Hand umgestellt: bis zum nächsten Modell in Ruhe lassen
 )
@@ -69,32 +160,34 @@ var (
 // bgAIName: das Programm, wegen dem gerade das Standbild steht.
 func bgAIName() string {
 	if n := bgAI.Load(); n != nil && !bgAIOff.Load() && !bgHand.Load() {
-		return *n
+		return n.name
 	}
 	return ""
 }
 
-// aiKeeper lässt das Standbild kurz stehen, wenn ein Modell nur gewechselt wird.
-type aiKeeper struct {
-	name string
-	seen time.Time
-}
-
-func (k *aiKeeper) add(now time.Time, name string) string {
-	if name != "" {
-		k.name, k.seen = name, now
-	} else if now.Sub(k.seen) >= aiGone {
-		k.name = ""
+// BgNotice: der Hinweis für die Kopfzeile, solange die Grafik für ein anderes Programm
+// ruht, in mehreren Fassungen (je Zeile eine, die längste zuerst). "" = nichts.
+func BgNotice() string {
+	name := bgAIName()
+	if name == "" {
+		return ""
 	}
-	return k.name
+	if rs := []rune(name); len(rs) > 24 {
+		name = string(rs[:23]) + "…"
+	}
+	if n := bgAI.Load(); n != nil && !n.llm {
+		return name + ": Grafik deaktiviert, Grafikspeicher freigegeben\n" + name + ": Grafik aus, Speicher frei\nGrafik aus"
+	}
+	return name + ": Grafik deaktiviert, Speicher für LLM freigegeben\n" + name + ": Grafik aus, Speicher für LLM frei\nGrafik aus, Speicher für LLM frei\nLLM: Grafik aus"
 }
 
 func watchBgAI() {
-	var k aiKeeper
-	was := ""
+	var w aiWatch
+	was := aiNow{}
+	gpuNext, gpuOff := time.Time{}, false
 	for ; ; time.Sleep(aiEvery) {
 		if bgAIOff.Load() {
-			k, was = aiKeeper{}, ""
+			w, was = aiWatch{}, aiNow{}
 			bgAI.Store(nil)
 			continue
 		}
@@ -102,17 +195,82 @@ func watchBgAI() {
 		if !ok {
 			continue
 		}
-		n := k.add(time.Now(), aiFind(l, procMem))
+		see := aiSee{mem: procMem, cpu: procCPU}
+		if t := time.Now(); !gpuOff && t.After(gpuNext) {
+			if see.gpu, see.far, ok = procGPU(); !ok {
+				gpuOff = true // kennt dieses Windows nicht
+				devLog("Hintergrund: Grafikspeicher je Programm lässt sich hier nicht messen")
+			}
+			gpuNext = time.Now().Add(max(aiEvery/2, 40*time.Since(t))) // das Messen selbst soll nichts kosten
+		}
+		w.add(time.Now(), l, see, uint32(os.Getpid()))
+		n := aiNow{w.name, w.llm}
 		if n == was {
 			continue
 		}
-		if was = n; n == "" {
+		if was = n; n.name == "" {
 			bgAI.Store(nil)
 			bgHand.Store(false)
 			devLog("Hintergrund: KI-Programm fertig")
 		} else {
 			bgAI.Store(&n)
-			devLog("Hintergrund: Standbild, in %s ist ein Sprachmodell geladen", n)
+			devLog("Hintergrund: Standbild, %s rechnet oder lädt ein Modell", n.name)
 		}
 	}
+}
+
+// gpuKey: ein Programm auf einer Grafikkarte. luid ist die Kennung der Karte in Windows,
+// gleich für NVIDIA, AMD und Intel.
+type gpuKey struct {
+	pid  uint32
+	luid string
+}
+
+// gpuSplit trennt nach der Karte, auf der Medusa (me) läuft, und allen anderen. held:
+// Grafikspeicher auf der Karte, all: samt ausgelagertem. Ein im Prozessor eingebauter
+// Grafikteil hat keinen eigenen Speicher, darum zeigt erst all, wo Medusa läuft.
+func gpuSplit(held, all map[gpuKey]uint64, me uint32) (near, far map[uint32]uint64) {
+	own, most := "", uint64(0)
+	for k, v := range all {
+		if k.pid == me && (v > most || v == most && v > 0 && k.luid < own) {
+			own, most = k.luid, v
+		}
+	}
+	near, far = map[uint32]uint64{}, map[uint32]uint64{}
+	for k, v := range held {
+		if own == "" || k.luid == own { // unbekannt: lieber alle bewachen
+			near[k.pid] += v
+		} else {
+			far[k.pid] += v
+		}
+	}
+	return near, far
+}
+
+// pdhRead liest die Antwort von Windows: n Einträge zu 24 Byte (Adresse des Namens,
+// Status, Wert), dahinter die Namen in UTF-16: „pid_1234_luid_0x…_0x…_phys_0“. base:
+// dort lag buf im Speicher.
+func pdhRead(buf []uint64, base uint64, n int) map[gpuKey]uint64 {
+	m := map[gpuKey]uint64{}
+	for i := 0; i < n && 3*i+2 < len(buf); i++ {
+		at, status, val := buf[3*i], uint32(buf[3*i+1]), int64(buf[3*i+2])
+		if status > 1 || val < 0 || at < base || (at-base)%2 != 0 {
+			continue
+		}
+		var name []byte // nur ASCII
+		for at = (at - base) / 2; at/4 < uint64(len(buf)) && len(name) < 200; at++ {
+			c := uint16(buf[at/4] >> (at % 4 * 16))
+			if c == 0 {
+				break
+			}
+			name = append(name, byte(c))
+		}
+		rest, ok := strings.CutPrefix(string(name), "pid_")
+		no, card, _ := strings.Cut(rest, "_luid_")
+		if pid, err := strconv.ParseUint(no, 10, 32); ok && err == nil {
+			card, _, _ = strings.Cut(card, "_phys_")
+			m[gpuKey{uint32(pid), card}] += uint64(val)
+		}
+	}
+	return m
 }

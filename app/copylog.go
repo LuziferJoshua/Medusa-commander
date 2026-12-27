@@ -23,7 +23,8 @@ import (
 // In dieser Reihenfolge steht die Liste, wenn nach Status sortiert ist: Was Arbeit
 // macht, kommt zuerst.
 const (
-	stBad     uint8 = iota // Quelle nicht lesbar oder Prüfsumme falsch
+	stBad     uint8 = iota // die Platte kann eine Stelle nicht lesen, oder Prüfsumme falsch
+	stRead                 // Lesen gescheitert, die Datei selbst kann in Ordnung sein
 	stGone                 // Quelle verschwunden
 	stNoDst                // Ziel nicht gefunden
 	stWrite                // Schreibfehler
@@ -54,7 +55,7 @@ const (
 )
 
 var stText = [stStates]string{
-	stBad: "DATEI DEFEKT", stGone: "QUELLE NICHT GEFUNDEN", stNoDst: "ZIEL NICHT GEFUNDEN", stWrite: "SCHREIBFEHLER",
+	stBad: "DATEI DEFEKT", stRead: "LESEFEHLER", stGone: "QUELLE NICHT GEFUNDEN", stNoDst: "ZIEL NICHT GEFUNDEN", stWrite: "SCHREIBFEHLER",
 	stFull: "PLATTE VOLL", stBig: "DATEI ZU GROSS", stDirFull: "ORDNER VOLL", stLock: "KEIN ZUGRIFF", stLong: "NAME ZU LANG", stDeep: "PFAD ZU LANG", stErr: "FEHLER", stOpen: "nicht kopiert",
 	stOverOld: "ersetzt, Quelle älter", stOverNew: "ersetzt, Quelle neuer", stOver: "ersetzt, andere Größe",
 	stKeepNew: "blieb, Quelle neuer", stKeepOld: "blieb, Quelle älter", stKeep: "blieb, andere Größe",
@@ -107,8 +108,10 @@ func errState(err error) uint8 {
 		return stLock
 	case errors.Is(err, errWrite):
 		return stWrite
-	case errors.Is(err, errRead) || errors.Is(err, errCheck) || isDefect(err):
+	case errors.Is(err, errCheck) || isDefect(err) && !isShaky(err):
 		return stBad
+	case errors.Is(err, errRead) || isDefect(err):
+		return stRead
 	case errors.Is(err, os.ErrNotExist):
 		return stNoDst
 	}

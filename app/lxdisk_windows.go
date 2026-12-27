@@ -188,7 +188,7 @@ func lxList() (out []lxDisk) {
 			}
 			d.sig = fmt.Sprintf("%d %x", d.size, buf[:n])
 			if d.size > 0 && d.sector >= 512 && d.sector <= 64<<10 {
-				d.dev = lxAligned{&lxDev{number: i}, d.sector}
+				d.dev = lxAligned{lxRetry{&lxDev{number: i}, i}, d.sector}
 				d.rw = func() (extDev, error) { return lxOpenRW(i, d.sector) }
 				out = append(out, d)
 			}

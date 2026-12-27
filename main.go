@@ -38,6 +38,7 @@ type game struct {
 	vidPath                string
 	asc                    float64
 	nest                   *nest
+	aiFree                 bool // eine KI rechnet, der Grafikspeicher ist hergegeben
 	last                   time.Time
 	w, h                   int
 	cells                  []tcl.Cell

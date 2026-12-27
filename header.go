@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
+	"unicode/utf8"
 
 	"medusa2/app"
 
@@ -131,9 +133,27 @@ func (g *game) drawHeader(screen *ebiten.Image) {
 	op.Filter = ebiten.FilterLinear
 	screen.DrawImage(g.brand, op)
 	g.drawSignature(screen, float64(b.Dx())*sc)
-	if s := app.BuildStamp(); float64(g.w) > 80*g.cellW { // Stand links, damit man sieht, welche Version läuft
+	if n := app.BgNotice(); n != "" {
+		g.drawNotice(screen, n, (float64(g.w)-float64(b.Dx())*sc)/2)
+	} else if s := app.BuildStamp(); float64(g.w) > 80*g.cellW { // Stand links, damit man sieht, welche Version läuft
 		g.txt(screen, "Stand "+s, g.cellW*1.2, (g.top-g.cellH)/2, color.RGBA{110, 130, 115, 255})
 	}
+}
+
+// drawNotice zeigt links in der Kopfzeile, für wen die Grafik gerade ruht. n beginnt mit
+// der längsten Fassung, genommen wird die erste, die bis right passt.
+func (g *game) drawNotice(screen *ebiten.Image, n string, right float64) {
+	x := g.cellW * 2.2
+	l := strings.Split(n, "\n")
+	s := l[len(l)-1]
+	for _, t := range l {
+		if x+float64(utf8.RuneCountInString(t)+1)*g.cellW < right {
+			s = t
+			break
+		}
+	}
+	vector.DrawFilledCircle(screen, float32(g.cellW*1.3), float32(g.top/2), float32(g.cellH*0.2), hudFill, true)
+	g.txt(screen, s, x, (g.top-g.cellH)/2, hudFill)
 }
 
 // drawSignature setzt die Signatur rechts in die Kopfzeile, Zeichen für Zeichen

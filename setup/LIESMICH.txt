@@ -47,6 +47,7 @@ BEDIENUNG (wie Norton Commander)
   Enter/Doppelk. Ordner öffnen           F5 ....... Kopieren
   .. / Rücktaste eine Ebene hoch         F6 ....... Umbenennen/Verschieben
   Einfg/Leer ... markieren               F7 ....... Neuer Ordner
+  Strg+A ....... alles markieren         Rechtsklick geht auch
   F2 ........... Medusa-Menü             F8 ....... Löschen (Papierkorb/direkt)
   F9 ........... Menüleiste              F10 ...... Beenden
 
@@ -69,6 +70,8 @@ SPEZIALFUNKTIONEN
     (HDD/SSD/USB/CD/Netzwerk/RAM-Disk).
   • Kopierprotokoll: Nach der Kopie steht jede Datei mit ihrem Ergebnis da
     (kopiert, identisch, ersetzt, Duplikat, ausgelassen, defekt ...).
+    LESEFEHLER heißt: Lesen ging gerade nicht, die Datei kann in Ordnung
+    sein (Kabel, USB-Anschluss). DATEI DEFEKT: Die Stelle ist kaputt.
   • Zu lange Namen: Liste zum Umbenennen, Kürzen oder Auslassen, sobald alle
     Kopien fertig sind. Der Grund steht dabei (Ziellaufwerk oder tieferer Ordner).
   • Kennt die Grenzen alter Formate wie FAT16, FAT32 und UDF.
@@ -158,8 +161,11 @@ SYSTEMANFORDERUNGEN
   Speicherplatz  100 MB                      100 MB
   Auf schwachen PCs den Hintergrund auf „Standbild“ stellen (Medusa-Menü,
   F2). Dann ruht die Grafikkarte.
-  Lädt ein KI-Programm (Ollama, LM Studio, llama.cpp, KoboldCpp ...) ein
-  Sprachmodell, geht der Hintergrund von selbst auf Standbild und läuft
-  danach weiter. Abschalten: Kopier-Einstellungen, „Hintergrund bei KI“.
+  Startet ein KI-Programm (Ollama, LM Studio, llama.cpp, KoboldCpp ...) ein
+  Sprachmodell, geht der Hintergrund schon beim Laden auf Standbild und gibt
+  Grafikspeicher frei. Links oben steht dann „Grafik deaktiviert, Speicher
+  für LLM freigegeben“. Danach läuft er von selbst weiter. Bei mehreren
+  Grafikkarten zählt nur die, auf der Medusa läuft.
+  Abschalten: Kopier-Einstellungen, „Hintergrund bei KI (LLM)“.
 
   ✦ LUCIFER JOSHUA · I AM! ✦

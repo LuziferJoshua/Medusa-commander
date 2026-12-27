@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -377,6 +378,58 @@ func TestLinuxPeek(t *testing.T) {
 		}
 		if st, _ := g.Stat(); st.Size() != int64(n) {
 			t.Error(st.Size())
+		}
+	}
+}
+
+// shakyDisk scheitert an einer Stelle left-mal und verträgt höchstens most Byte auf einmal.
+type shakyDisk struct {
+	b          []byte
+	left, most int
+	err        error
+	n          int
+}
+
+func (d *shakyDisk) ReadAt(p []byte, off int64) (int, error) {
+	d.n++
+	if len(p) > d.most {
+		return 0, errors.New("zu viel auf einmal")
+	}
+	if at := int64(200_000); off <= at && off+int64(len(p)) > at && d.left > 0 {
+		d.left--
+		return 0, d.err
+	}
+	return bytes.NewReader(d.b).ReadAt(p, off)
+}
+
+func TestLinuxRetry(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	old := lxWait
+	lxWait = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
+	defer func() { lxWait = old }()
+	b := make([]byte, 1<<20)
+	for i := range b {
+		b[i] = byte(i * i >> 7)
+	}
+	usb := errors.New("Aussetzer")
+	for _, c := range []struct {
+		what string
+		d    shakyDisk
+		good int
+	}{
+		{"alles gut", shakyDisk{most: 1 << 20}, 1 << 20},
+		{"ein Aussetzer", shakyDisk{left: 1, most: 1 << 20, err: usb}, 1 << 20},
+		{"drei Aussetzer", shakyDisk{left: 3, most: 1 << 20, err: usb}, 1 << 20},
+		{"Gehäuse verträgt nur kleine Stücke", shakyDisk{left: 2, most: 64 << 10, err: usb}, 1 << 20},
+		{"bleibt unlesbar", shakyDisk{left: 1 << 30, most: 1 << 20, err: usb}, 3 * lxSmall},
+		{"kaputte Stelle", shakyDisk{left: 1 << 30, most: 1 << 20, err: syscall.EIO}, 3 * lxSmall},
+	} {
+		c.d.b = b
+		p := make([]byte, len(b))
+		n, err := lxRetry{&c.d, 1}.ReadAt(p, 0)
+		if n != c.good || (err == nil) != (n == len(b)) || !bytes.Equal(p[:n], b[:n]) || c.d.n > 25 {
+			t.Errorf("%s: %d Byte, %v, %d Versuche", c.what, n, err, c.d.n)
 		}
 	}
 }

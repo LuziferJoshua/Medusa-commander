@@ -271,6 +271,19 @@ func isDefect(err error) bool {
 	return false
 }
 
+// isShaky: So meldet Windows auch ein wackliges Kabel oder zu wenig Strom am USB-Anschluss.
+func isShaky(err error) bool { return errors.Is(err, windows.ERROR_IO_DEVICE) }
+
+// isGone: Das Gerät ist nicht mehr da.
+func isGone(err error) bool {
+	for _, e := range []error{windows.ERROR_FILE_NOT_FOUND, windows.ERROR_NOT_READY, windows.ERROR_DEV_NOT_EXIST, windows.ERROR_NO_SUCH_DEVICE, windows.ERROR_DEVICE_NOT_CONNECTED, windows.ERROR_DEVICE_REMOVED, windows.ERROR_ACCESS_DENIED} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
 // isNameErr: Das Laufwerk nimmt diesen Namen nicht an (zu lang oder unerlaubte Zeichen).
 func isNameErr(err error) bool {
 	return errors.Is(err, errExtLong) || errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) || errors.Is(err, windows.ERROR_BUFFER_OVERFLOW)

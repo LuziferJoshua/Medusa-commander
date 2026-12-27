@@ -591,6 +591,46 @@ func (f *lxPeek) Seek(off int64, whence int) (int64, error) {
 	return off, nil
 }
 
+// lxRetry versucht eine Stelle noch einmal, bevor es einen Fehler meldet. Auf einem
+// gewöhnlichen Laufwerk macht das der Treiber von Windows, hier liest Medusa die Platte
+// selbst. Ein kurzer Aussetzer am USB-Anschluss kostet so keine Datei.
+type lxRetry struct {
+	r      io.ReaderAt
+	number int
+}
+
+const lxSmall = 64 << 10 // so klein sind die Stücke beim zweiten Versuch
+
+var lxWait = []time.Duration{200 * time.Millisecond, time.Second, 2 * time.Second}
+
+func (d lxRetry) ReadAt(p []byte, off int64) (int, error) {
+	n, err := d.r.ReadAt(p, off)
+	if err == nil || err == io.EOF || isGone(err) {
+		return n, err
+	}
+	devLog("Platte %d: Lesefehler bei %d (%d Byte): %v", d.number, off, len(p), err)
+	time.Sleep(lxWait[0])
+	for done := 0; done < len(p); { // in kleinen Stücken, manche USB-Gehäuse vertragen nur die
+		part := p[done:min(done+lxSmall, len(p))]
+		n, err := d.r.ReadAt(part, off+int64(done))
+		for _, w := range lxWait[1:] {
+			if err == nil || err == io.EOF || isGone(err) || isDefect(err) && !isShaky(err) {
+				break
+			}
+			time.Sleep(w)
+			n, err = d.r.ReadAt(part, off+int64(done))
+		}
+		if done += n; err != nil || n < len(part) {
+			if err != nil && err != io.EOF {
+				devLog("Platte %d: bei %d endgültig nicht lesbar: %v", d.number, off+int64(done), err)
+			}
+			return done, err
+		}
+	}
+	devLog("Platte %d: im zweiten Anlauf gelesen", d.number)
+	return len(p), nil
+}
+
 // lxAligned liest beliebige Stellen von einem Gerät, das nur ganze Sektoren hergibt.
 type lxAligned struct {
 	r  io.ReaderAt

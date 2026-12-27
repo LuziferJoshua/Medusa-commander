@@ -187,7 +187,7 @@ func TestErrState(t *testing.T) {
 	for _, x := range []struct {
 		err  error
 		want uint8
-	}{{fmt.Errorf("%w: %w", errRead, os.ErrInvalid), stBad}, {errCheck, stBad}, {fmt.Errorf("%w: x", errSourceGone), stGone}, {os.ErrNotExist, stNoDst},
+	}{{fmt.Errorf("%w: %w", errRead, os.ErrInvalid), stRead}, {errCheck, stBad}, {fmt.Errorf("%w: x", errSourceGone), stGone}, {os.ErrNotExist, stNoDst},
 		{os.ErrPermission, stLock}, {fmt.Errorf("%w: %w", errWrite, os.ErrInvalid), stWrite}, {badName(&fileItem{dst: "x"}), stLong}, {os.ErrInvalid, stErr}} {
 		if g := errState(x.err); g != x.want {
 			t.Error(x.err, stText[g])

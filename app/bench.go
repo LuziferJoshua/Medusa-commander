@@ -79,10 +79,13 @@ func (b *bench) large(n, blockMB int, budget int64) (float64, error) {
 
 const smallSize = 64 << 10
 
-func (b *bench) small(n int) (float64, error) {
+// small schreibt kleine Dateien, zusammen höchstens vol Byte. Sie bleiben bis zum Ende
+// des Tests liegen: Eine schnelle RAM-Disk wäre ohne die Grenze in Sekunden voll.
+func (b *bench) small(n int, vol int64) (float64, error) {
+	var all atomic.Int64
 	return b.parallel(n, func(end time.Time) (int64, error) {
 		var sum int64
-		for i := 0; i < 20000 && time.Now().Before(end) && !b.stop.Load(); i++ {
+		for i := 0; i < 20000 && all.Add(smallSize) <= vol && time.Now().Before(end) && !b.stop.Load(); i++ {
 			f, _, err := b.newFile(smallSize)
 			if err != nil {
 				return sum, err
@@ -222,7 +225,7 @@ func (b *bench) blockSweep(free int64) ([]benchPoint, int, error) {
 	}
 	var pts []benchPoint
 	for _, mb := range []int{4, 16, 64, 256, 512, 1024} {
-		if mb > maxMB {
+		if mb > maxMB || mb > 4 && int64(mb)<<20 > free/3 { // der Block allein wäre schon zu viel
 			continue
 		}
 		if b.stop.Load() {
@@ -272,7 +275,8 @@ func (b *bench) quick(target string) (profile, error) {
 	b.log("Gleichzeitig schreiben (Kurz-Burst, bis 64):")
 	ladderBlock := min(copyBlock, 32) // viele Ströme × kleiner Block = wenig RAM
 	b.log(fmt.Sprintf("(Ladder mit %d MB-Blöcken)", ladderBlock))
-	sustain, maxW, wpts, err := b.ladder(nil, []int{1, 2, 4, 8, 16, 24, 32, 48, 64},
+	steps := slices.DeleteFunc([]int{1, 2, 4, 8, 16, 24, 32, 48, 64}, func(n int) bool { return n > 1 && int64(n*ladderBlock)<<20 > free2/2 })
+	sustain, maxW, wpts, err := b.ladder(nil, steps,
 		func(n int) (float64, error) { return b.large(n, ladderBlock, budget) })
 	if err != nil {
 		return profile{}, err
@@ -302,8 +306,9 @@ func (b *bench) quick(target string) (profile, error) {
 	}
 	b.log("Kleine Dateien (64 KB) gleichzeitig:")
 	var small []benchPoint
+	free3, _ := freeSpace(target)
 	for _, n := range []int{1, 2, 4, 8} {
-		r, err := b.small(n)
+		r, err := b.small(n, free3/8) // vier Messungen, die Hälfte bleibt frei
 		if err != nil {
 			return profile{}, err
 		}

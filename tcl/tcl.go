@@ -64,6 +64,7 @@ const (
 	KeyCtrlP      Key = 16
 	KeyCtrlR      Key = 18
 	KeyCtrlT      Key = 20
+	KeyCtrlA      Key = 1
 	KeyCtrlU      Key = 21
 	KeyCtrlW      Key = 23
 	KeyCtrlX      Key = 24
