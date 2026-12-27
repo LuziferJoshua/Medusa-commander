@@ -434,6 +434,9 @@ func (a *app) tileStock(p *panel, list bool) {
 			if list && len(c.ahead) >= docAhead {
 				break
 			}
+			if craftPics[strings.ToLower(filepath.Ext(e.name))] != nil && e.size > craftAhead {
+				continue
+			}
 			if !e.dir && !e.up && (isImage(e.name) && !list || isDoc(e.name)) {
 				c.ahead = append(c.ahead, tileWant{p.full(*e), tileStamp(e)})
 			}

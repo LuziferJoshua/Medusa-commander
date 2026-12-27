@@ -118,6 +118,11 @@ SPEZIALFUNKTIONEN
     „timeshift“) werden erkannt.
   • Große Symbole zeigen in der Ecke die Größe, bei Ordnern die Summe des
     Inhalts. Gezählt wird im Hintergrund, nie während einer Kopie.
+  • Miniaturen für 3D-Druck und CAD (STL, 3MF, OBJ, STEP, DXF ...), G-Code,
+    Plotter-, Laser- und Stickdateien, SVG, Photoshop und Schriften. In der
+    Voransicht drehen sich 3D-Modelle, bei Hintergrund „Standbild“ nicht.
+  • Bei Videos ohne Bild steht dabei, was fehlt. Leere Dateien (0 Byte) lässt
+    „Dateien sortieren“ liegen und zählt sie auf.
   • „Dateien sortieren“ fragt zuerst, welche Arten mitkommen, von Bildern
     bis zu 3D-Druck & CAD, Laser, Plotter & CNC (auch Formate der
     Hersteller), Grafik & Design und BIOS & Firmware. Anfangs aus sind

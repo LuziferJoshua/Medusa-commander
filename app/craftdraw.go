@@ -166,7 +166,7 @@ func picDXF(s *craftSrc) (image.Image, error) {
 		ents = all[from:]
 	}
 	d.draw(ents, affineOne, 0)
-	return drawLines(d.out, s.px, craftPaper, 1.6)
+	return drawLines(d.out, s.px, craftPaper, 2.8)
 }
 
 func dxfEntity(p []dxfPair) []dxfPair {
@@ -496,7 +496,7 @@ func picHPGL(s *craftSrc) (image.Image, error) {
 	if !known {
 		return nil, errDocBad
 	}
-	return drawLines(out, s.px, craftPaper, 1.6)
+	return drawLines(out, s.px, craftPaper, 2.8)
 }
 
 // plotPacked entpackt den Befehl PE: Zahlen im 64er- oder 32er-System, das unterste Bit ist das Vorzeichen.
@@ -805,9 +805,9 @@ func gcodePath(b []byte, px int) (image.Image, error) {
 		}
 	}
 	if printer {
-		return drawLines(out, px, craftDark, 2)
+		return drawLines(out, px, craftDark, 2.8)
 	}
-	return drawLines(out, px, craftPaper, 1.6)
+	return drawLines(out, px, craftPaper, 2.8)
 }
 
 func gNum(b []byte) float32 { // viel schneller als strconv, das zählt bei Millionen Zeilen
@@ -955,7 +955,7 @@ func picStitch(s *craftSrc) (image.Image, error) {
 			}
 			stitch(float32(dx), float32(dy), b2&0x83 == 0x83)
 		}
-		return drawLines(out, s.px, craftPaper, 2)
+		return drawLines(out, s.px, craftPaper, 2.8)
 	}
 	if string(b[:min(4, len(b))]) == "#PES" && len(b) > 12 {
 		b = b[min(int(le.Uint32(b[8:])), len(b)):]
@@ -1003,5 +1003,5 @@ func picStitch(s *craftSrc) (image.Image, error) {
 		dy := next()
 		stitch(dx, -dy, jump)
 	}
-	return drawLines(out, s.px, craftPaper, 2)
+	return drawLines(out, s.px, craftPaper, 2.8)
 }

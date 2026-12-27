@@ -26,6 +26,9 @@ func TestSortDrivers(t *testing.T) {
 		"Windows/INF/usb.inf": []byte(inf), "Windows/INF/oem1.inf": wide} {
 		p := filepath.Join(src, filepath.FromSlash(n))
 		os.MkdirAll(filepath.Dir(p), 0o755)
+		if b == nil { // leere Dateien bleiben liegen
+			b = []byte("x")
+		}
 		os.WriteFile(p, b, 0o644)
 	}
 	run := func(on bool) *plan {

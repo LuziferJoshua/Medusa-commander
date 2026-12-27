@@ -43,6 +43,21 @@ func (c *craftCanvas) stroke(x0, y0, x1, y1, b float64, col color.RGBA) {
 	if !(math.Abs(x0) < lim && math.Abs(y0) < lim && math.Abs(x1) < lim && math.Abs(y1) < lim) {
 		return
 	}
+	if b >= 3 { // dick: mit runden Enden, damit Kurven keine Kerben bekommen
+		dx, dy := x1-x0, y1-y0
+		l2, r := dx*dx+dy*dy, b/2
+		for y := max(int(min(y0, y1)-r-1), 0); y <= min(int(max(y0, y1)+r+1), c.h-1); y++ {
+			for x := max(int(min(x0, x1)-r-1), 0); x <= min(int(max(x0, x1)+r+1), c.w-1); x++ {
+				px, py := float64(x)+0.5-x0, float64(y)+0.5-y0
+				t := 0.0
+				if l2 > 0 {
+					t = min(max((px*dx+py*dy)/l2, 0), 1)
+				}
+				c.blend(x, y, col, r+0.5-math.Hypot(px-t*dx, py-t*dy))
+			}
+		}
+		return
+	}
 	steep := math.Abs(y1-y0) > math.Abs(x1-x0)
 	if steep {
 		x0, y0, x1, y1 = y0, x0, y1, x1

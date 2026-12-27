@@ -42,7 +42,9 @@ var vlcFirstExt = map[string]bool{
 
 // errNoDecoder: weder Windows noch VLC können das Video abspielen.
 var errNoDecoder = errors.New("Kein Videodecoder verfügbar – VLC installieren")
-var errNoPicture = errors.New("Weder Windows noch VLC liefern ein Bild (Enter = mit VLC öffnen)")
+var errNoPicture = errors.New("Kein Bild, das Video ist wahrscheinlich beschädigt (Enter = trotzdem öffnen)")
+
+var errVideoEmpty = errors.New("Die Datei ist leer (0 Byte), vermutlich ein abgebrochener Download")
 
 func noPicture() error {
 	if vlcExe() != "" {
@@ -62,10 +64,73 @@ const (
 	videoMaxW = 1280 // breitere Videos werden für die Voransicht verkleinert
 )
 
+// videoNote: erst dann kommt „wird geladen“, meist ist das Bild vorher da.
+const videoNote = 500 * time.Millisecond
+
+// videoBad: Videos ohne Bild. Beim nächsten Mal kommt die Meldung sofort. Strg+R und eine
+// geänderte Datei heben das auf, sonst gilt es eine Viertelstunde.
+type badVideo struct {
+	at  time.Time
+	err error
+}
+
+var videoBad struct {
+	sync.Mutex
+	m map[string]badVideo
+}
+
+func videoBadKey(path string) string {
+	mod, size, err := statAny(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(path, "|", mod.UnixNano(), "|", size)
+}
+
+func videoKnownBad(path string) error {
+	if _, size, err := statAny(path); err == nil && size == 0 {
+		return errVideoEmpty
+	}
+	b := &videoBad
+	b.Lock()
+	any := len(b.m) > 0
+	b.Unlock()
+	if !any {
+		return nil
+	}
+	k := videoBadKey(path)
+	b.Lock()
+	defer b.Unlock()
+	if v, ok := b.m[k]; ok && time.Since(v.at) < 15*time.Minute {
+		return v.err
+	}
+	return nil
+}
+
+func videoRemember(path string, err error) {
+	k := videoBadKey(path)
+	b := &videoBad
+	b.Lock()
+	defer b.Unlock()
+	if b.m == nil || len(b.m) > 5000 {
+		b.m = map[string]badVideo{}
+	}
+	if k != "" {
+		b.m[k] = badVideo{time.Now(), err}
+	}
+}
+
+func videoForget() {
+	videoBad.Lock()
+	defer videoBad.Unlock()
+	clear(videoBad.m)
+}
+
 // player spielt genau ein Video für die Voransicht ab.
 type player struct {
-	path string
-	stop chan struct{}
+	path  string
+	stop  chan struct{}
+	since time.Time
 
 	mu    sync.Mutex
 	frame *image.RGBA // zuletzt dekodiertes Bild
@@ -94,8 +159,16 @@ func videoPlay(path string) *player {
 	if cur != nil {
 		close(cur.stop)
 	}
-	p := &player{path: path, stop: make(chan struct{})}
+	p := &player{path: path, stop: make(chan struct{}), since: time.Now()}
 	cur = p
+	if p.err = videoKnownBad(path); p.err != nil {
+		return p
+	}
+	time.AfterFunc(videoNote+20*time.Millisecond, func() {
+		if _, _, _, ready, err := p.info(); !ready && err == nil && !stopped(p.stop) {
+			wake()
+		}
+	})
 	go p.run()
 	return p
 }
@@ -204,6 +277,12 @@ func (p *player) run() {
 	err := playTwice(p.stop, func() error { return playVideo(src, at, p.stop, &p.clk, show) }, func() bool { return !first })
 	if err != nil {
 		dbg("Voransicht fehlgeschlagen: %v", err)
+		if first && err == errNoPicture {
+			if why := videoWhy(p.path); why != "" {
+				err = errors.New(why)
+			}
+			videoRemember(p.path, err)
+		}
 		p.mu.Lock()
 		p.err = err
 		p.mu.Unlock()

@@ -42,13 +42,8 @@ type craftSrc struct {
 var craftPics = func() map[string]func(*craftSrc) (image.Image, error) {
 	m := map[string]func(*craftSrc) (image.Image, error){}
 	for exts, f := range map[string]func(*craftSrc) (image.Image, error){
-		".stl":                                   meshOf(meshSTL),
-		".obj":                                   meshOf(meshOBJ),
-		".ply":                                   meshOf(meshPLY),
-		".off":                                   meshOf(meshOFF),
-		".amf":                                   meshOf(meshAMF),
+		".stl .obj .ply .off .amf .step .stp":    picMesh,
 		".3mf":                                   pic3MF,
-		".step .stp":                             picSTEP,
 		".dxf":                                   picDXF,
 		".dwg .dwt":                              picDWG,
 		".plt .hpgl .hpg .hgl .hpgl2":            picHPGL,
@@ -72,20 +67,28 @@ var craftPics = func() map[string]func(*craftSrc) (image.Image, error) {
 	return m
 }()
 
-// craftDraw malt eine solche Datei, längere Kante höchstens px Bildpunkte.
-func craftDraw(f io.Reader, x string, px int) (*image.RGBA, error) {
+func craftOpen(f io.Reader, x string, px int) (*craftSrc, error) {
 	s := &craftSrc{px: px, ext: x}
+	if l, ok := f.(*lxFile); ok {
+		s.r, s.size = l, l.in.size
+		return s, nil
+	}
 	if r, ok := f.(io.ReadSeeker); ok {
 		if n, err := r.Seek(0, io.SeekEnd); err == nil {
 			s.r, s.size = seekAt{r}, n
+			return s, nil
 		}
 	}
-	if s.r == nil {
-		b, err := docBytes(f, craftMost)
-		if err != nil {
-			return nil, err
-		}
-		s.r, s.size = bytes.NewReader(b), int64(len(b))
+	b, err := docBytes(f, craftMost)
+	s.r, s.size = bytes.NewReader(b), int64(len(b))
+	return s, err
+}
+
+// craftDraw malt eine solche Datei, längere Kante höchstens px Bildpunkte.
+func craftDraw(f io.Reader, x string, px int) (*image.RGBA, error) {
+	s, err := craftOpen(f, x, px)
+	if err != nil {
+		return nil, err
 	}
 	img, err := craftPics[x](s)
 	if err != nil {

@@ -79,6 +79,9 @@ func (g *game) videoImage(path string) *ebiten.Image {
 
 // docImage: die gemalte Seite eines Dokuments, nil = noch nicht fertig.
 func (g *game) docImage(path string) *ebiten.Image {
+	if img := g.spinImage(path); img != nil {
+		return img
+	}
 	src := app.DocPicture(path)
 	if src == nil {
 		return nil
@@ -90,6 +93,29 @@ func (g *game) docImage(path string) *ebiten.Image {
 		g.docTex = tileTex{src, ebiten.NewImageFromImage(src)}
 	}
 	return g.docTex.img
+}
+
+// spinImage: ein 3D-Modell, das sich dreht, nil = steht still.
+func (g *game) spinImage(path string) *ebiten.Image {
+	seq := app.SpinFrame(path, g.spinSeq, func(f *image.RGBA) {
+		if g.spinTex == nil || g.spinTex.Bounds().Size() != f.Rect.Size() {
+			if g.spinTex != nil {
+				g.spinTex.Deallocate()
+			}
+			g.spinTex = ebiten.NewImage(f.Rect.Dx(), f.Rect.Dy())
+		}
+		g.spinTex.WritePixels(f.Pix)
+	})
+	if seq == 0 {
+		if g.spinTex != nil {
+			g.spinTex.Deallocate()
+			g.spinTex = nil
+		}
+		g.spinSeq = 0
+		return nil
+	}
+	g.spinSeq = seq
+	return g.spinTex
 }
 
 func (g *game) loadPreview(path string) *ebiten.Image {

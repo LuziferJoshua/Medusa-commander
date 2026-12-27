@@ -231,6 +231,7 @@ type sortFound struct {
 	sysDirs  int // Ordner des Betriebssystems, ausgelassen
 	sysName  []string
 	system   int // Systemdateien
+	empty    int // 0 Byte, bleiben liegen
 	small    int
 	sets     int // Images aus mehreren Dateien, virtuelle Rechner
 	kept     int // Programm-, Projekt- und DVD-Ordner
@@ -677,7 +678,7 @@ func (f *sortFound) rows() []sortRow {
 		{f.ollama, "ollama", "Modelle von Ollama bleiben liegen: Verschieben würde Ollama durcheinanderbringen. Mit „Kopieren“ kommen sie mit, jedes in seinem Ordner"},
 		{f.mail, "mail", "Postfächer von Mailprogrammen bleiben liegen: Nach dem Verschieben fände das Programm sie nicht mehr. Mit „Kopieren“ kommen sie mit"},
 		{f.drivers, "drivers", "eingerichtete Treiber bleiben liegen, Windows braucht sie. Mit „Kopieren“ kommen sie mit"},
-		{f.off, "off", "Dateien bleiben liegen, weil ihre Art in der Auswahl aus ist: " + f.offText()}, {f.other, "other", "unbekannter Art (bleiben liegen)"}, {f.system, "system", "Systemdateien ausgelassen (bleiben liegen)"},
+		{f.off, "off", "Dateien bleiben liegen, weil ihre Art in der Auswahl aus ist: " + f.offText()}, {f.empty, "empty", "Dateien sind leer (0 Byte), meist abgebrochene Downloads. Sie bleiben liegen"}, {f.other, "other", "unbekannter Art (bleiben liegen)"}, {f.system, "system", "Systemdateien ausgelassen (bleiben liegen)"},
 		{f.sysDirs, "sysDirs", "Ordner des Betriebssystems ausgelassen (" + strings.Join(f.sysName, ", ") + "). Soll einer davon doch mit, bitte allein markieren"},
 		{f.kept, "kept", "Programm-, Projekt- und DVD-Ordner bleiben ganz (" + strings.Join(f.keptName, ", ") + ")"},
 		{len(f.problems), "problems", "Ordner oder Dateien waren nicht lesbar"},
@@ -921,6 +922,11 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		if ctx.kind == sortOther && (j.way == byKind || j.off != nil) && !j.other {
 			found.hit(&found.other, "other", path)
 			p.skip(path, in.Size(), -1, stKind)
+			return nil
+		}
+		if in.Size() == 0 {
+			found.hit(&found.empty, "empty", path)
+			p.skip(path, 0, -1, stEmpty)
 			return nil
 		}
 		switch j.way {

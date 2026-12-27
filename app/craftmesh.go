@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	gopath "path"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +20,7 @@ import (
 type vec3 [3]float32
 
 type mesh struct {
+	r, z  float64 // siehe clean
 	tri   [][3]vec3
 	lines [][]vec3 // nur Kanten, zum Beispiel aus STEP
 }
@@ -40,29 +43,55 @@ func (m *mesh) face(v []vec3, idx []int) {
 	}
 }
 
-func meshOf(read func([]byte, *mesh) error) func(*craftSrc) (image.Image, error) {
-	return func(s *craftSrc) (image.Image, error) {
-		b, err := s.all()
+// meshReaders lesen den ganzen Inhalt.
+var meshReaders = map[string]func([]byte, *mesh) error{".stl": meshSTL, ".obj": meshOBJ, ".ply": meshPLY, ".off": meshOFF, ".amf": meshAMF, ".step": meshSTEP, ".stp": meshSTEP}
+
+func hasMesh(path string) bool {
+	x := strings.ToLower(filepath.Ext(path))
+	return meshReaders[x] != nil || x == ".3mf"
+}
+
+func (s *craftSrc) mesh() (*mesh, error) {
+	m := &mesh{}
+	if s.ext == ".3mf" {
+		z, err := openZip(s.r, s.size)
 		if err != nil {
 			return nil, err
 		}
-		m := &mesh{}
-		if err := read(b, m); err != nil {
-			return nil, err
-		}
-		return m.draw(s.px)
+		return m, mesh3MF(z, m)
+	}
+	b, err := s.all()
+	if err != nil {
+		return nil, err
+	}
+	return m, meshReaders[s.ext](b, m)
+}
+
+func picMesh(s *craftSrc) (image.Image, error) {
+	m, err := s.mesh()
+	if err != nil {
+		return nil, err
+	}
+	return m.draw(s.px)
+}
+
+// viewAt: schräg von vorn oben, um ang gedreht (Bogenmaß). Je kleiner depth, desto näher.
+func viewAt(ang float64) func(x, y, z float64) (sx, sy, depth float64) {
+	const ce, se = 0.8660, 0.5 // 30° von oben
+	sa, ca := math.Sincos(ang)
+	return func(x, y, z float64) (float64, float64, float64) {
+		rx, ry := x*ca+y*sa, -x*sa+y*ca
+		return rx, z*ce + ry*se, ry*ce - z*se
 	}
 }
 
-// viewIso: schräg von vorn oben. Je kleiner depth, desto näher.
-func viewIso(x, y, z float64) (sx, sy, depth float64) {
-	const ca, sa, ce, se = 0.8387, 0.5446, 0.8660, 0.5 // 33° gedreht, 30° von oben
-	rx, ry := x*ca+y*sa, -x*sa+y*ca
-	return rx, z*ce + ry*se, ry*ce - z*se
-}
+const viewStart = 0.576 // 33°
 
-func (m *mesh) draw(px int) (image.Image, error) {
-	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+var viewIso = viewAt(viewStart)
+
+// clean wirft kaputte Dreiecke heraus und rückt das Modell in die Mitte. Danach steht fest,
+// wie viel Platz es beim Drehen braucht: r um die Mitte, z nach oben und unten.
+func (m *mesh) clean() error {
 	ok := func(v vec3) bool {
 		for _, f := range v {
 			if !(f > -1e9 && f < 1e9) {
@@ -71,46 +100,83 @@ func (m *mesh) draw(px int) (image.Image, error) {
 		}
 		return true
 	}
-	for i := range m.tri {
-		t := &m.tri[i]
-		if !ok(t[0]) || !ok(t[1]) || !ok(t[2]) {
-			*t = [3]vec3{}
-			continue
+	m.tri = slices.DeleteFunc(m.tri, func(t [3]vec3) bool { return !ok(t[0]) || !ok(t[1]) || !ok(t[2]) })
+	m.lines = slices.DeleteFunc(m.lines, func(l []vec3) bool { return len(l) < 2 || slices.ContainsFunc(l, func(v vec3) bool { return !ok(v) }) })
+	lo, hi := vec3{1e10, 1e10, 1e10}, vec3{-1e10, -1e10, -1e10}
+	each := func(f func(v *vec3)) {
+		for i := range m.tri {
+			for j := range 3 {
+				f(&m.tri[i][j])
+			}
 		}
-		for j, v := range t {
-			x, y, d := viewIso(float64(v[0]), float64(v[1]), float64(v[2]))
-			t[j] = vec3{float32(x), float32(y), float32(d)}
-			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+		for _, l := range m.lines {
+			for j := range l {
+				f(&l[j])
+			}
 		}
+	}
+	each(func(v *vec3) {
+		for k, f := range v {
+			lo[k], hi[k] = min(lo[k], f), max(hi[k], f)
+		}
+	})
+	if hi[0] < lo[0] || max(hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2]) <= 0 {
+		return errDocBad
+	}
+	each(func(v *vec3) {
+		for k := range v {
+			v[k] -= (lo[k] + hi[k]) / 2
+		}
+		m.r = max(m.r, math.Hypot(float64(v[0]), float64(v[1])))
+	})
+	m.z = float64(hi[2]-lo[2]) / 2
+	return nil
+}
+
+// draw malt das ganze Modell formatfüllend.
+func (m *mesh) draw(px int) (image.Image, error) {
+	if err := m.clean(); err != nil {
+		return nil, err
+	}
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	grow := func(v vec3) {
+		x, y, _ := viewIso(float64(v[0]), float64(v[1]), float64(v[2]))
+		x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+	}
+	for _, t := range m.tri {
+		grow(t[0])
+		grow(t[1])
+		grow(t[2])
 	}
 	for _, l := range m.lines {
-		for j, v := range l {
-			if !ok(v) {
-				v = vec3{}
-			}
-			x, y, d := viewIso(float64(v[0]), float64(v[1]), float64(v[2]))
-			l[j] = vec3{float32(x), float32(y), float32(d)}
-			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+		for _, v := range l {
+			grow(v)
 		}
 	}
-	if !(max(x1-x0, y1-y0) > 0) || math.IsInf(x1-x0, 0) {
-		return nil, errDocBad
-	}
-	px = max(px, 960)
-	cw, ch, k := craftFit(x1-x0, y1-y0, px)
+	cw, ch, k := craftFit(x1-x0, y1-y0, max(px, 960))
 	c := newCraftCanvas(cw, ch, craftDark)
-	ox, oy := (float64(cw)-(x1-x0)*k)/2-x0*k, (float64(ch)+(y1-y0)*k)/2+y0*k
-	zbuf := make([]float32, cw*ch)
+	m.paint(c, make([]float32, cw*ch), viewStart, k, (float64(cw)-(x1-x0)*k)/2-x0*k, (float64(ch)+(y1-y0)*k)/2+y0*k)
+	return c.img, nil
+}
+
+// paint malt um ang gedreht nach c, die Mitte des Modells liegt bei ox, oy.
+func (m *mesh) paint(c *craftCanvas, zbuf []float32, ang, k, ox, oy float64) {
+	view := viewAt(ang)
 	for i := range zbuf {
 		zbuf[i] = math.MaxFloat32
 	}
+	cw, ch := c.w, c.h
 	for i := range m.tri {
-		t := &m.tri[i]
-		ux, uy, uz := float64(t[1][0]-t[0][0]), float64(t[1][1]-t[0][1]), float64(t[1][2]-t[0][2])
-		vx, vy, vz := float64(t[2][0]-t[0][0]), float64(t[2][1]-t[0][1]), float64(t[2][2]-t[0][2])
+		var sx, sy, d [3]float64 // Bildpunkte, die Tiefe im selben Maßstab
+		for j, v := range m.tri[i] {
+			x, y, z := view(float64(v[0]), float64(v[1]), float64(v[2]))
+			sx[j], sy[j], d[j] = ox+x*k, oy-y*k, z*k
+		}
+		ux, uy, uz := sx[1]-sx[0], sy[0]-sy[1], d[1]-d[0]
+		vx, vy, vz := sx[2]-sx[0], sy[0]-sy[2], d[2]-d[0]
 		nx, ny, nz := uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx
 		l := math.Sqrt(nx*nx + ny*ny + nz*nz)
-		if l == 0 || nz == 0 {
+		if l == 0 || math.Abs(nz) < 1e-9 {
 			continue
 		}
 		if nz > 0 { // zum Betrachter hin, egal wie herum das Dreieck liegt
@@ -119,40 +185,42 @@ func (m *mesh) draw(px int) (image.Image, error) {
 		// Licht von links oben vorn, dazu etwas von rechts
 		lit := 0.22 + 0.66*max((-0.45*nx+0.70*ny-0.55*nz)/l, 0) + 0.14*max((0.8*nx-0.6*nz)/l, 0)
 		r, g, b := uint8(min(125*lit+40*lit*lit, 255)), uint8(min(205*lit+45*lit*lit, 255)), uint8(min(180*lit+45*lit*lit, 255))
-		var sx, sy [3]float64
-		for j := range 3 {
-			sx[j], sy[j] = ox+float64(t[j][0])*k, oy-float64(t[j][1])*k
-		}
 		det := (sx[1]-sx[0])*(sy[2]-sy[0]) - (sx[2]-sx[0])*(sy[1]-sy[0])
 		if math.Abs(det) < 1e-9 {
 			continue
 		}
+		du, dv := (sy[2]-sy[0])/det, (sy[0]-sy[1])/det // Zuwachs je Bildpunkt nach rechts
+		x0, x1 := max(int(min(sx[0], sx[1], sx[2])), 0), min(int(max(sx[0], sx[1], sx[2])), cw-1)
 		for y := max(int(min(sy[0], sy[1], sy[2])), 0); y <= min(int(max(sy[0], sy[1], sy[2])), ch-1); y++ {
-			for x := max(int(min(sx[0], sx[1], sx[2])), 0); x <= min(int(max(sx[0], sx[1], sx[2])), cw-1); x++ {
-				dx, dy := float64(x)+0.5-sx[0], float64(y)+0.5-sy[0]
-				u := (dx*(sy[2]-sy[0]) - (sx[2]-sx[0])*dy) / det
-				v := ((sx[1]-sx[0])*dy - dx*(sy[1]-sy[0])) / det
-				if u < -1e-9 || v < -1e-9 || u+v > 1+1e-9 {
+			dx, dy := float64(x0)+0.5-sx[0], float64(y)+0.5-sy[0]
+			u := (dx*(sy[2]-sy[0]) - (sx[2]-sx[0])*dy) / det
+			v := ((sx[1]-sx[0])*dy - dx*(sy[1]-sy[0])) / det
+			for x := x0; x <= x1; x, u, v = x+1, u+du, v+dv {
+				if u < -1e-7 || v < -1e-7 || u+v > 1+1e-7 {
 					continue
 				}
-				d := float32(float64(t[0][2]) + u*uz + v*vz)
+				z := float32(d[0] + u*uz + v*vz)
 				at := y*cw + x
-				if d >= zbuf[at] {
+				if z >= zbuf[at] {
 					continue
 				}
-				zbuf[at] = d
+				zbuf[at] = z
 				p := c.img.Pix[y*c.img.Stride+x*4:]
 				p[0], p[1], p[2] = r, g, b
 			}
 		}
 	}
 	for _, l := range m.lines {
-		for i := 1; i < len(l); i++ {
-			p, q := l[i-1], l[i]
-			c.stroke(ox+float64(p[0])*k, oy-float64(p[1])*k, ox+float64(q[0])*k, oy-float64(q[1])*k, float64(px)/500, color.RGBA{140, 225, 200, 255})
+		var px, py float64
+		for i, v := range l {
+			x, y, _ := view(float64(v[0]), float64(v[1]), float64(v[2]))
+			x, y = ox+x*k, oy-y*k
+			if i > 0 {
+				c.stroke(px, py, x, y, float64(max(cw, ch))/360, color.RGBA{140, 225, 200, 255})
+			}
+			px, py = x, y
 		}
 	}
-	return c.img, nil
 }
 
 func meshSTL(b []byte, m *mesh) error {
@@ -232,8 +300,7 @@ func meshOBJ(b []byte, m *mesh) error {
 	eachLine(b, func(f [][]byte) bool {
 		switch string(f[0]) {
 		case "v":
-			p := vec3Of(f[1:])
-			v = append(v, vec3{p[0], -p[2], p[1]}) // hier zeigt y nach oben
+			v = append(v, vec3Of(f[1:]))
 		case "f":
 			idx = idx[:0]
 			for _, w := range f[1:] {
@@ -250,6 +317,25 @@ func meshOBJ(b []byte, m *mesh) error {
 		}
 		return true
 	})
+	// Meist zeigt hier y nach oben. Programme für den 3D-Druck nehmen z: Dann steht das
+	// Modell mit z auf null.
+	lo, hi := vec3{1e10, 1e10, 1e10}, vec3{-1e10, -1e10, -1e10}
+	for _, p := range v {
+		for k, f := range p {
+			lo[k], hi[k] = min(lo[k], f), max(hi[k], f)
+		}
+	}
+	rests := func(k int) bool {
+		return hi[k]-lo[k] > 0 && lo[k] > -0.002*(hi[k]-lo[k]) && lo[k] < 0.002*(hi[k]-lo[k])
+	}
+	if rests(2) && !rests(1) {
+		return nil
+	}
+	for i := range m.tri {
+		for j, p := range m.tri[i] {
+			m.tri[i][j] = vec3{p[0], -p[2], p[1]}
+		}
+	}
 	return nil
 }
 
@@ -512,6 +598,10 @@ func pic3MF(s *craftSrc) (image.Image, error) {
 	if img := z.preview(); area(img) >= 100*100 {
 		return dark(img)
 	}
+	return picMesh(s)
+}
+
+func mesh3MF(z docZip, m *mesh) error {
 	objs := map[string]*object3MF{}
 	var build []part3MF
 	total := 0
@@ -521,10 +611,10 @@ func pic3MF(s *craftSrc) (image.Image, error) {
 		}
 		b, err := zipPart(f)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if total += len(b); total > 2*craftMost {
-			return nil, errDocSlow
+			return errDocSlow
 		}
 		var o *object3MF
 		part := func(a []byte) part3MF {
@@ -558,7 +648,6 @@ func pic3MF(s *craftSrc) (image.Image, error) {
 			}
 		})
 	}
-	m := &mesh{}
 	var put func(p part3MF, up []matrix3)
 	put = func(p part3MF, up []matrix3) {
 		o := objs[p.path+"|"+p.id]
@@ -591,7 +680,7 @@ func pic3MF(s *craftSrc) (image.Image, error) {
 	for _, p := range build {
 		put(p, nil)
 	}
-	return m.draw(s.px)
+	return nil
 }
 
 func openZip(r io.ReaderAt, size int64) (docZip, error) {

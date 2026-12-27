@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"image"
 	"math"
 	"strconv"
 	"strings"
@@ -273,5 +272,3 @@ func (s stepFile) curve(id int, from, to [3]float64, depth int) []vec3 {
 	}
 	return straight
 }
-
-func picSTEP(s *craftSrc) (image.Image, error) { return meshOf(meshSTEP)(s) }

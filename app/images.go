@@ -201,23 +201,26 @@ func (a *app) drawPreview(side int, path string) {
 			a.previewNote(side, err.Error())
 			return
 		case !ready:
-			cap = filepath.Base(path) + "  –  Video wird geladen …"
-			w, h = 16, 9
+			if time.Since(p.since) < videoNote { // meist ist das Bild gleich da, sonst weiß man gleich warum nicht
+				clearPreview()
+				a.prevBox = [4]int{}
+				return
+			}
+			a.previewNote(side, filepath.Base(path)+"  –  Video wird geladen …")
+			return
 		default:
 			cap = fmt.Sprintf("%s  %d×%d  %s", filepath.Base(path), w, h, fmtDur(dur))
 			if dur == 0 {
 				cap = fmt.Sprintf("%s  %d×%d", filepath.Base(path), w, h)
 			}
 		}
-		if ready {
-			switch {
-			case p.clk.silent():
-				cap += "  ohne Ton"
-			case a.cfg.NoVideoSound:
-				btn = " ♪ Ton: aus "
-			default:
-				btn = " ♪ Ton: an "
-			}
+		switch {
+		case p.clk.silent():
+			cap += "  ohne Ton"
+		case a.cfg.NoVideoSound:
+			btn = " ♪ Ton: aus "
+		default:
+			btn = " ♪ Ton: an "
 		}
 		iw, ih = w, h
 		tc, tr = fitCells(w, h, cols-2, rows-3)
@@ -236,6 +239,9 @@ func (a *app) drawPreview(side int, path string) {
 		}
 		var zoom int
 		tc, tr, zoom = a.docView(path, d.img.Rect.Dx(), d.img.Rect.Dy())
+		if hasMesh(path) {
+			spinStart(path, d.img.Rect.Dx(), d.img.Rect.Dy())
+		}
 		cap = fmt.Sprintf("%s%s  %d %%  (Scrollrad: Größe)", filepath.Base(path), pageNo(d.pages), zoom)
 	} else {
 		t := loadThumb(path, cols-2, rows-3) // nur für Seitenverhältnis & Maße
