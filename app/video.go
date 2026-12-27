@@ -110,7 +110,53 @@ func videoStop() {
 	playMu.Unlock()
 }
 
+// playSlot: Es läuft immer nur eine Voransicht. Wer schnell über viele Videos fährt, startet
+// sonst das nächste, während das vorige seinen Decoder noch freigibt, und davon hat
+// Windows nur wenige.
+var playSlot = make(chan struct{}, 1)
+
+const (
+	playWait  = 3 * time.Second // hängt das vorige, geht es trotzdem los
+	playAgain = 500 * time.Millisecond
+	playQuick = 3 * time.Second // so schnell gescheitert: ein zweiter Versuch lohnt sich
+)
+
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// playTwice versucht es ein zweites Mal, wenn es sofort und ohne Bild gescheitert ist.
+func playTwice(stop <-chan struct{}, play func() error, shown func() bool) error {
+	start := time.Now()
+	err := play()
+	if err == nil || shown() || time.Since(start) > playQuick || stopped(stop) {
+		return err
+	}
+	dbg("Voransicht: %v, zweiter Versuch", err)
+	select {
+	case <-stop:
+		return nil
+	case <-time.After(playAgain):
+	}
+	return play()
+}
+
 func (p *player) run() {
+	select {
+	case playSlot <- struct{}{}:
+		defer func() { <-playSlot }()
+	case <-p.stop:
+		return
+	case <-time.After(playWait):
+	}
+	if stopped(p.stop) { // schon weitergefahren
+		return
+	}
 	dbg("Voransicht: %s", p.path)
 	first := true
 	src, at := p.path, videoAt
@@ -145,7 +191,7 @@ func (p *player) run() {
 		}
 		return
 	}
-	err := playVideo(src, at, p.stop, &p.clk, func(img *image.RGBA, w, h int, dur time.Duration) {
+	show := func(img *image.RGBA, w, h int, dur time.Duration) {
 		p.mu.Lock()
 		p.frame, p.w, p.h, p.dur = img, w, h, dur
 		p.seq++
@@ -154,7 +200,8 @@ func (p *player) run() {
 			first = false
 			wake()
 		}
-	})
+	}
+	err := playTwice(p.stop, func() error { return playVideo(src, at, p.stop, &p.clk, show) }, func() bool { return !first })
 	if err != nil {
 		dbg("Voransicht fehlgeschlagen: %v", err)
 		p.mu.Lock()

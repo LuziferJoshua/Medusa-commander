@@ -126,6 +126,9 @@ func playVideo(path string, at float64, stop <-chan struct{}, clk *videoClock, o
 		if handled || frames > 0 {
 			return verr
 		}
+		if stopped(stop) {
+			return nil
+		}
 		dbg("VLC: %v – versuche Windows-Decoder", verr)
 		if err := mfPlay(path, at, stop, clk, count); err == nil || frames > 0 {
 			return err
@@ -141,12 +144,18 @@ func playVideo(path string, at float64, stop <-chan struct{}, clk *videoClock, o
 	if err == nil || frames > 0 {
 		return err
 	}
+	if stopped(stop) { // nicht noch VLC starten
+		return nil
+	}
 	dbg("Windows-Decoder: %v – versuche VLC", err)
 	handled, verr := vlcPlay(path, at, stop, clk, onFrame)
 	if handled {
 		return verr
 	}
 	dbg("VLC: %v", verr)
+	if stopped(stop) {
+		return nil
+	}
 	if handled, err := vlcProcPlay(path, at, stop, clk, count); handled { // z. B. 32-Bit-VLC
 		return err
 	}

@@ -46,7 +46,7 @@ var docReaders = func() map[string]func([]byte) (*docPage, error) {
 
 func isDoc(name string) bool {
 	x := strings.ToLower(filepath.Ext(name))
-	return x == ".pdf" || docReaders[x] != nil
+	return x == ".pdf" || x == ".ai" || docReaders[x] != nil || craftPics[x] != nil
 }
 
 const (
@@ -59,8 +59,11 @@ const (
 // bg: nur auf Vorrat, wer wartet, hat Vorrang (errDocLater).
 func docRender(path string, px int, bg bool) (img *image.RGBA, pages int, err error) {
 	defer func() {
-		if recover() != nil { // defekte Dateien dürfen nicht abstürzen
+		if e := recover(); e != nil { // defekte Dateien dürfen nicht abstürzen
 			img, err = nil, errDocBad
+			if e == errDocSlow {
+				err = errDocSlow
+			}
 		}
 	}()
 	f, err := openAny(path)
@@ -69,7 +72,11 @@ func docRender(path string, px int, bg bool) (img *image.RGBA, pages int, err er
 	}
 	defer f.Close()
 	x := strings.ToLower(filepath.Ext(path))
-	if x == ".pdf" {
+	if craftPics[x] != nil {
+		img, err = craftDraw(f, x, px)
+		return img, 0, err
+	}
+	if x == ".pdf" || x == ".ai" { // Illustrator legt ein PDF hinein
 		if s, ok := f.(io.ReadSeeker); ok {
 			if n, err := s.Seek(0, io.SeekEnd); err == nil {
 				if _, err = s.Seek(0, io.SeekStart); err == nil {
@@ -136,17 +143,7 @@ func docBytes(r io.Reader, most int64) ([]byte, error) {
 
 type docZip struct{ m map[string]*zip.File }
 
-func openDocZip(b []byte) (docZip, error) {
-	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return docZip{}, errDocBad
-	}
-	m := map[string]*zip.File{}
-	for _, f := range z.File {
-		m[strings.TrimPrefix(strings.ReplaceAll(f.Name, `\`, "/"), "/")] = f
-	}
-	return docZip{m}, nil
-}
+func openDocZip(b []byte) (docZip, error) { return openZip(bytes.NewReader(b), int64(len(b))) }
 
 func (z docZip) read(name string) []byte {
 	f := z.m[strings.TrimPrefix(name, "/")]
