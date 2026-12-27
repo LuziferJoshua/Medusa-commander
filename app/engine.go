@@ -99,6 +99,7 @@ type job struct {
 	cancelled atomic.Bool
 	finished  chan struct{}
 	eta       jobEta
+	move      lastMove // mu
 
 	stall                               atomic.Bool // Workers sollen die laufende Datei abbrechen
 	stalling                            bool        // gerade ein Hänger-Neustart (mu)
@@ -250,28 +251,48 @@ func (j *job) run() {
 	close(j.finished)
 }
 
-func (j *job) take() *fileItem {
+// ready: take hätte jetzt etwas zu tun oder zu melden (mu gehalten).
+func (j *job) ready() bool {
+	return j.cancelled.Load() || len(j.retry) > 0 || j.nextFile >= len(j.plan.files) ||
+		!j.opt.ByDir || j.busy == 0 || j.plan.files[j.nextFile].dir == j.inDir
+}
+
+// take: die nächste Datei, nil = keine mehr. wait: Erst muss der Ordner davor
+// fertig werden.
+func (j *job) take() (f *fileItem, wait bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for {
-		if n := len(j.retry); n > 0 {
-			f := j.retry[n-1]
-			j.retry = j.retry[:n-1]
-			j.busy++
-			return &f
-		}
-		if j.nextFile >= len(j.plan.files) || j.cancelled.Load() {
-			return nil
-		}
-		f := &j.plan.files[j.nextFile]
-		if !j.opt.ByDir || j.busy == 0 || f.dir == j.inDir {
-			j.nextFile++
-			j.busy++
-			j.inDir = f.dir
-			return f
-		}
-		j.idle.Wait() // der Ordner davor ist noch nicht fertig
+	if !j.ready() {
+		return nil, true
 	}
+	if n := len(j.retry); n > 0 {
+		f := j.retry[n-1]
+		j.retry = j.retry[:n-1]
+		j.busy++
+		return &f, false
+	}
+	if j.nextFile >= len(j.plan.files) || j.cancelled.Load() {
+		return nil, false
+	}
+	f = &j.plan.files[j.nextFile]
+	j.nextFile++
+	j.busy++
+	if j.inDir != f.dir {
+		j.inDir = f.dir
+		j.idle.Broadcast() // aus diesem Ordner dürfen jetzt alle holen
+	}
+	return f, false
+}
+
+// waitDir wartet auf das Ende des Ordners. Dabei darf kein Platz im gate belegt
+// sein: Sinkt inzwischen das Limit, bekäme sonst die angefangene Datei keinen
+// mehr, und beide warteten für immer aufeinander.
+func (j *job) waitDir() {
+	j.mu.Lock()
+	for !j.ready() {
+		j.idle.Wait()
+	}
+	j.mu.Unlock()
 }
 
 // took: Die Datei aus take ist erledigt (oder steht wieder in retry).
@@ -293,9 +314,13 @@ func (j *job) worker(id int) {
 		if !j.g.acquire() {
 			return
 		}
-		f := j.take()
+		f, wait := j.take()
 		if f == nil {
 			j.g.release()
+			if wait {
+				j.waitDir()
+				continue
+			}
 			return
 		}
 		s := &slot{name: f.src, size: f.size}

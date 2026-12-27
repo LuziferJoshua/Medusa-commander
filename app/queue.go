@@ -104,6 +104,7 @@ func (a *app) runQueue() {
 				running = false
 			case now := <-tick.C:
 				j.etaTick(now)
+				j.moveTick(now)
 				a.s.PostEvent(tcl.NewEventInterrupt(nil)) // Leiste im Hauptfenster auffrischen
 			}
 		}
@@ -230,6 +231,10 @@ func (a *app) drawQueueStrip() {
 		if left != "" {
 			left = "  " + left
 		}
+		if why := j.why(now); why != "" { // statt „0 B/s“ der Grund
+			lines = append(lines, fmt.Sprintf("► %s %s %.0f%% von %s  %s", t.verb, t.label, p, human(t.plan.bytes), why))
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("► %s %s %.0f%% von %s%s  %s/s (%s)%s", t.verb, t.label, p, human(t.plan.bytes), left, human(int64(rate)), perHour(rate), size))
 	}
 	lines[len(lines)-1] += " ·Strg+W"
@@ -274,6 +279,9 @@ func (a *app) queueView() {
 					p = float64(t.j.done.Load()) / float64(t.plan.bytes) * 100
 				}
 				state = fmt.Sprintf("%5.1f%%  %s/s", p, human(int64(t.avg.rate())))
+				if why := t.j.why(time.Now()); why != "" {
+					state = fmt.Sprintf("%5.1f%%  %s", p, why)
+				}
 			}
 			items[i] = fmt.Sprintf(" %-9s %-28s %s", t.verb, t.label, state)
 		}

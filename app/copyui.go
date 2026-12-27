@@ -443,7 +443,7 @@ func (a *app) watch(j *job, verb string) {
 	var avg10 pace
 	rd, wr := window{span: 5 * time.Second}, window{span: 5 * time.Second}
 	var hist []float64
-	lastHist, lastDone := time.Now(), int64(0)
+	lastHist, lastDone := time.Now(), j.done.Load() // was vor dem Öffnen kam, ist kein Tempo
 	var sizes avgWin
 	files := avgWin{span: time.Minute}
 	if time.Since(j.start) < avgSpan { // von Anfang an dabei
@@ -526,7 +526,10 @@ func (a *app) drawJob(j *job, verb string, rate, avg10, rd, wr float64, hist []f
 	workers, auto, block, limit, guard := j.workers, j.auto, j.blockMB, j.limitMB, j.guardOn
 	paused, resting, restEnd, restNo := j.paused, j.resting, j.restEnd, j.restNo
 	slots := j.slots
-	nerr := len(j.errs)
+	nerr, lastErr := len(j.errs), ""
+	if nerr > 0 {
+		lastErr = strings.ReplaceAll(j.errs[nerr-1], "\n", " ")
+	}
 	last := ""
 	if n := len(j.events); n > 0 {
 		last = j.events[n-1]
@@ -577,12 +580,15 @@ func (a *app) drawJob(j *job, verb string, rate, avg10, rd, wr float64, hist []f
 	case resting:
 		state, sc = fmt.Sprintf("ERHOLUNG: Platte räumt ihren Cache, weiter in %d s (R = sofort)", int(time.Until(restEnd).Seconds())+1), colMark
 	default:
-		state = last
+		if state = last; j.why(time.Now()) != "" {
+			state, sc = j.why(time.Now()), colWarn
+		}
 	}
 	a.ghost(x, 7, fit(state, iw), sc)
 	if nerr > 0 {
 		t := fmt.Sprintf(" %d Fehler ", nerr)
 		a.solid(w-len(t)-3, 0, t, colDir, colRed)
+		a.ghost(x, 8, fit("Letzter Fehler: "+lastErr, iw), colWarn)
 	}
 
 	// Laufende Dateien; angehaltene bleiben sichtbar.
@@ -599,6 +605,8 @@ func (a *app) drawJob(j *job, verb string, rate, avg10, rd, wr float64, hist []f
 		info := fmt.Sprintf(" %s/%s", human(s.done.Load()), human(s.size))
 		if p := s.phase.Load().(string); p != "" {
 			info = " " + p
+		} else if s.parked.Load() {
+			info += " wartet"
 		}
 		bw := 16
 		nw := iw - bw - len(info) - 3
