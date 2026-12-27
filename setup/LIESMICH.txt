@@ -87,6 +87,9 @@ SPEZIALFUNKTIONEN
     Leerlauf“): nur die Drehzahl oder auch die Köpfe, auch wenn
     Medusa im Tray läuft. Gut für Videoschnitt und Spiele, empfohlen
     für ein lokales Sprachmodell (LLM) auf der Platte. Ab Werk aus.
+  • Beim Kopieren vom Handy bleibt eine mechanische Zielplatte auf voller
+    Fahrt, auch wenn das Handy Pausen macht. Abschaltbar in den
+    MTP-Einstellungen („Zielplatte wach halten“).
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

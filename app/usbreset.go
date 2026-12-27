@@ -1263,8 +1263,11 @@ func (a *app) mtpCopyOnce(title, dev string, src []source, whole bool, jobs []mt
 	if a.cfg.MtpMode != mtpOff {
 		a.usbStandardTip(dev)
 	}
-	guard := a.defenderOff(jobDirs(jobs, func(j mtpJob) (string, *sorter) { return j.dst, j.sort })...)
+	dirs := jobDirs(jobs, func(j mtpJob) (string, *sorter) { return j.dst, j.sort })
+	guard := a.defenderOff(dirs...)
 	defer guard()
+	rest := a.awakeCopying(dirs...)
+	defer rest()
 	r := newMtpRun(title, dev)
 	r.cpu = startCPU(r.cpuAt)
 	defer r.cpu.close()
@@ -1358,6 +1361,7 @@ func (a *app) mtpCopyOnce(title, dev string, src []source, whole bool, jobs []mt
 	}
 	extra += a.sortCopied(r) + a.emptyDirs(r, jobs[0].dst)
 	guard() // vor der Abschlussmeldung: Die kann lange offen stehen
+	rest()
 	took := a.runDone(r, phoneKey(dev), mtpNow(dev), jobs[0].tune, err == nil)
 	mtpForget(dev)
 	a.applyMtpFresh()

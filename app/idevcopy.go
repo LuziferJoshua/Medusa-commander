@@ -19,6 +19,7 @@ func (a *app) idevPull(src []source, target string) {
 			return
 		}
 	}
+	rest := a.awakeCopying(dst)
 	err := a.busyWarn("Sichern vom Apple-Gerät ...", "⚠ Gerät jetzt NICHT im Explorer oder anderswo öffnen!", func(stop func() bool, show func(string)) error {
 		if e := os.MkdirAll(lp(dst), 0o777); e != nil {
 			return e
@@ -36,6 +37,7 @@ func (a *app) idevPull(src []source, target string) {
 		}
 		return nil
 	})
+	rest()
 	a.reload()
 	a.fault(err)
 }

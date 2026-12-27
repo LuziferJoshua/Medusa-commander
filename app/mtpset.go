@@ -221,6 +221,13 @@ func (a *app) mtpSettings() {
 			return "Ja"
 		}, func(int) { c.NoMtpPlan, c.PlanOff = !c.NoMtpPlan, nil },
 			"Ja = Medusa liest erst alle Ordner, legt sie am Ziel an und kopiert dann Ordner für Ordner. Nein = jeden Ordner lesen und gleich kopieren. Hängt ein Handy beim Einlesen am Stück, wechselt Medusa bei ihm von selbst auf Nein. Zweimal umschalten hebt das wieder auf."},
+		{"Zielplatte wach halten *", func() string {
+			if c.NoPhoneAwake {
+				return "Nein"
+			}
+			return "Ja – nur während der Kopie"
+		}, func(int) { c.NoPhoneAwake = !c.NoPhoneAwake },
+			"Ja = Solange vom Handy kopiert wird, liest Medusa alle 5 Sekunden ein winziges Stück von der Zielplatte. Macht das Handy eine Pause, parkt sie die Köpfe nicht und bleibt auf voller Drehzahl. Gilt nur für mechanische Festplatten, auch bei iPhones, und endet mit der Kopie. Mit „Festplatten im Leerlauf“ im Medusa-Menü hat das nichts zu tun. Nein = Die Platte entscheidet selbst."},
 		{"Treiber beim Anstecken", func() string {
 			if c.NoMtpDriver {
 				return "nur wenn das Laufwerk fehlt"
@@ -267,6 +274,7 @@ func (a *app) mtpSettings() {
 		c.fixMtp()
 		a.cfg.UsbLoss, a.cfg.MtpMode, a.cfg.MtpKB, a.cfg.MtpHold, a.cfg.MtpResp, a.cfg.MtpHard, a.cfg.NoMtpDriver = c.UsbLoss, c.MtpMode, c.MtpKB, c.MtpHold, c.MtpResp, c.MtpHard, c.NoMtpDriver
 		a.cfg.MtpRead, a.cfg.NoAdbKick = c.MtpRead, c.NoAdbKick
+		a.cfg.NoPhoneAwake = c.NoPhoneAwake
 		a.cfg.NoMtpPlan, a.cfg.PlanOff = c.NoMtpPlan, c.PlanOff
 		a.cfg.NoMtpWait, a.cfg.MtpDelay = c.NoMtpWait, c.MtpDelay
 		a.cfg.NoAdb, a.cfg.AdbMtp = c.NoAdb, c.AdbMtp

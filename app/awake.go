@@ -18,15 +18,17 @@ const (
 	awakeSpin         // volle Drehzahl, die Köpfe dürfen parken
 	awakeHeads        // auch die Köpfe bleiben draußen
 	awakeModes
+	awakeCopy = awakeModes // während einer Kopie vom Handy, nicht wählbar
 )
 
 var awakeText = [awakeModes]string{"Gerätestandard (empfohlen)", "Drehzahl halten", "Voll bereit"}
 
 // awakeStep: gap = Abstand der Lesungen am Anfang. Dauert eine länger als slow, war die
 // Platte schon eingeschlafen, sie hat also kürzere Zeiten: dann öfter, bis least.
-var awakeStep = [awakeModes]struct{ gap, least, slow time.Duration }{
+var awakeStep = [awakeModes + 1]struct{ gap, least, slow time.Duration }{
 	awakeSpin:  {210 * time.Second, 20 * time.Second, 1500 * time.Millisecond},
 	awakeHeads: {100 * time.Second, 5 * time.Second, 300 * time.Millisecond},
+	awakeCopy:  {gap: 5 * time.Second, least: 5 * time.Second},
 }
 
 type awakeDisk struct {
@@ -40,8 +42,13 @@ var (
 	awakeCfg atomic.Pointer[map[string]int]  // Kopie von config.DiskAwake
 )
 
-// awakeRead liest ein kleines Stück am Windows-Cache vorbei, im Test ersetzt.
-var awakeRead = func(root string, n int) (time.Duration, bool) {
+var awakeFake atomic.Pointer[func(string, int) (time.Duration, bool)] // nur für Tests
+
+// awakeRead liest ein kleines Stück am Windows-Cache vorbei.
+func awakeRead(root string, n int) (time.Duration, bool) {
+	if f := awakeFake.Load(); f != nil {
+		return (*f)(root, n)
+	}
 	if d, ok := awakeRaw(root, n); ok {
 		return d, true
 	}
@@ -159,6 +166,26 @@ func awakeFiles(root string) (out []string) {
 		}
 	}
 	return out
+}
+
+// awakeCopying hält bei einer Kopie vom Handy die Zielplatten auf voller Fahrt, bis stop
+// gerufen wird. Das Handy macht Pausen, beim Einlesen, nach einem Neustart der
+// USB-Verbindung oder bei zähen Dateien, und Windows schreibt schubweise. Manche Platten
+// parken dazwischen die Köpfe, die nächsten Daten müssen dann warten.
+func (a *app) awakeCopying(dirs ...string) (stop func()) {
+	done := make(chan struct{})
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		root := volumeRoot(dir)
+		if a.cfg.NoPhoneAwake || seen[root] || isDevicePath(dir) || lxIs(dir) || !isLocalDisk(root) {
+			continue
+		}
+		seen[root] = true
+		if a.driveDisk(root).media() == "HDD" {
+			go awakeKeep(awakeDisk{root, awakeCopy}, done, func() bool { return true })
+		}
+	}
+	return sync.OnceFunc(func() { close(done) })
 }
 
 // awakeMenu: „Festplatten im Leerlauf“ im Medusa-Menü.

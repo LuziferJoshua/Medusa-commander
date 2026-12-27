@@ -202,8 +202,11 @@ func (a *app) adbCopyOnce(title, serial string, whole bool, jobs []adbJob, after
 	if direct {
 		step1, step2 = "", ""
 	}
-	guard := a.defenderOff(jobDirs(jobs, func(j adbJob) (string, *sorter) { return j.dst, j.sort })...)
+	dirs := jobDirs(jobs, func(j adbJob) (string, *sorter) { return j.dst, j.sort })
+	guard := a.defenderOff(dirs...)
 	defer guard()
+	rest := a.awakeCopying(dirs...)
+	defer rest()
 	r := newMtpRun(title, serial)
 	r.cpu, r.brake.limit = startCPU(r.cpuAt), a.cfg.cpuMax()
 	defer r.cpu.close()
@@ -438,6 +441,7 @@ func (a *app) adbCopyOnce(title, serial string, whole bool, jobs []adbJob, after
 	}
 	extra += a.sortCopied(r) + a.emptyDirs(r, jobs[0].dst)
 	guard() // vor der Abschlussmeldung: Die kann lange offen stehen
+	rest()
 	took := a.runDone(r, jobsKey(serial, jobs), adbLabel(serial), tune, err == nil)
 	a.reload()
 	devLog("Ende: err=%v kopiert=%d Dateien %d Byte, vorhanden=%d, fehlgeschlagen=%d", err, r.files, r.xfer, r.had, len(r.failed))
