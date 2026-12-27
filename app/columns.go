@@ -155,6 +155,38 @@ func (a *app) columns(i int) (c []colPos) {
 	return c
 }
 
+// fitCols: Wird eine Spalte schmaler, geht zuerst der leere Platz neben dem Text weg. Gestaucht
+// wird erst, wenn der breiteste Eintrag nicht mehr hineinpasst.
+func (p *panel) fitCols(cols []colPos) {
+	if !slices.ContainsFunc(cols, func(c colPos) bool { return c.id != 0 && c.v > c.w }) {
+		return
+	}
+	size, ext, big := 0, 0, int64(0)
+	for i := range p.entries {
+		e := &p.entries[i]
+		if e.up || e.quick || e.dir && e.size < 0 {
+			size = max(size, runewidth.StringWidth(e.sizeText()))
+			continue
+		}
+		if big = max(big, e.size); !e.dir {
+			if k := strings.LastIndexByte(e.name, '.'); k >= 0 && len(e.name)-k-1 > ext {
+				ext = max(ext, runewidth.StringWidth(e.name[k+1:]))
+			}
+		}
+	}
+	size = max(size, len(thousands(big)))
+	if big >= 1e9 { // ab da wechselt die Schreibweise, davor ist sie am längsten
+		size = max(size, len("999.999.999"))
+	}
+	for i := range cols {
+		c := &cols[i]
+		need := map[string]int{"ext": ext, "size": size, "time": len("02.01.06"), "clock": len("15:04:05")}[colDefs[c.id].key]
+		if c.id != 0 {
+			c.v = max(c.w, min(c.v, need))
+		}
+	}
+}
+
 // nameBase: Breite der Namensspalte in der Grundstellung (Fenster gleich breit,
 // die anderen Spalten wie vorgegeben).
 func (a *app) nameBase(i int, ids []int) int {
@@ -407,7 +439,7 @@ func (a *app) drawColumns(i int, cols []colPos, h int) {
 				fg, bg = colBlack, colTitle
 			}
 		}
-		a.cell(c.x, 2, c.w, c.v, t, 0, fg, bg)
+		a.cell(c.x, 2, c.w, squeeze(c.w, runewidth.StringWidth(t)), t, 0, fg, bg)
 		p.heads = append(p.heads, headRegion{c.x, c.x + c.w, d.key})
 	}
 }

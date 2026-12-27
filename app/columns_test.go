@@ -209,3 +209,13 @@ func TestRunOffset(t *testing.T) {
 		t.Error(g)
 	}
 }
+
+// Schmaler gezogen: Erst verschwindet der leere Platz, dann wird die Schrift kleiner.
+func TestFitCols(t *testing.T) {
+	p := &panel{entries: []entry{{name: "..", up: true, dir: true}, {name: "a.jpg", size: 33_001}, {name: "b.pdf", size: 1_234_567}}}
+	c := []colPos{{0, 1, 20, 30}, {2, 22, 10, 16}, {2, 22, 6, 15}, {1, 40, 3, 7}}
+	p.fitCols(c)
+	if c[0].v != 30 || c[1].v != 10 || c[2].v != 9 || c[3].v != 3 {
+		t.Error(c)
+	}
+}

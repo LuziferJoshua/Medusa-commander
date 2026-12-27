@@ -776,6 +776,7 @@ func (a *app) drawPanel(i int) {
 	}
 	rows, cols := a.rows(), p.cols(w)
 	det := a.columns(i) // nil = nur Namen
+	p.fitCols(det)
 	page := rows * cols
 	// Passen jetzt mehr Einträge ins Fenster, rückt die Liste nach, statt Spalten leer zu lassen.
 	p.top = clamp(min(p.top, max(len(p.entries)-page, 0)), p.cur-page+1, p.cur)
