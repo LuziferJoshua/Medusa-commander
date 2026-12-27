@@ -698,11 +698,10 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				}
 			}
 		}
-		x := filepath.Ext(name)
 		for i := 1; ; i++ {
 			dst := filepath.Join(dir, name)
 			if i > 1 {
-				dst = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, x), i, x))
+				dst = filepath.Join(dir, numbered(name, i))
 			}
 			if samePath(path, dst) {
 				found.placed++

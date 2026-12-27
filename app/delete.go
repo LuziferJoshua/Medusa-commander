@@ -96,11 +96,10 @@ func fixNames(paths []string) (n int) {
 		if good == name {
 			return p
 		}
-		x := filepath.Ext(good)
 		for i := 1; i < 1000; i++ {
 			to := dir + good
 			if i > 1 {
-				to = fmt.Sprintf("%s%s (%d)%s", dir, strings.TrimSuffix(good, x), i, x)
+				to = dir + numbered(good, i)
 			}
 			if _, err := os.Lstat(lp(to)); os.IsNotExist(err) {
 				if err := os.Rename(lp(p), lp(to)); err != nil {

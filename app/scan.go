@@ -278,10 +278,9 @@ func (p *plan) apply(po policy) int {
 // freeDupName findet den nächsten freien Namen „Name (1).ext", „Name (2).ext" …,
 // der weder am Ziel existiert noch in diesem Durchlauf schon vergeben wurde.
 func freeDupName(dst string, taken map[string]bool) string {
-	ext := filepath.Ext(dst)
-	base := strings.TrimSuffix(dst, ext)
+	dir, name := filepath.Split(dst)
 	for i := 1; ; i++ {
-		cand := fmt.Sprintf("%s (%d)%s", base, i, ext)
+		cand := dir + numbered(name, i)
 		if taken[cand] {
 			continue
 		}

@@ -482,7 +482,7 @@ func (j *job) copyFile(f *fileItem, s *slot, bufs *[3][]byte) (err error) {
 	}
 	defer r.close()
 
-	tmp := f.dst + tmpSuffix
+	tmp := addName(f.dst, tmpSuffix)
 	j.wr.begin()
 	w, err := openWrite(tmp, f.size, direct)
 	j.wr.end(0)

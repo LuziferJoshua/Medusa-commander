@@ -252,9 +252,11 @@ func (a *app) numberFiles(p *panel) {
 	fails := 0
 	var ch idxChange
 	defer func() { ch.apply() }()
+	old := make([]string, len(plan))
 	for i := range plan {
 		ch.files(plan[i].from, plan[i].to)
-		tmp := plan[i].from + fmt.Sprintf(".mcren%d~", i)
+		old[i] = plan[i].from
+		tmp := addName(plan[i].from, fmt.Sprintf(".mcren%d~", i))
 		if os.Rename(lp(plan[i].from), lp(tmp)) != nil {
 			fails++
 			plan[i].from = ""
@@ -262,12 +264,12 @@ func (a *app) numberFiles(p *panel) {
 		}
 		plan[i].from = tmp
 	}
-	for _, r := range plan {
+	for i, r := range plan {
 		if r.from == "" {
 			continue
 		}
 		if err := os.Rename(lp(r.from), lp(r.to)); err != nil {
-			os.Rename(lp(r.from), lp(strings.TrimSuffix(r.from, filepath.Ext(r.from)))) // Rückbenennung grob
+			os.Rename(lp(r.from), lp(old[i])) // alten Namen zurück
 			fails++
 		}
 	}

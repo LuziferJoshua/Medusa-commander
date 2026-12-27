@@ -384,12 +384,11 @@ func (s *sorter) place(from, dir, name string, size int64, mtime time.Time) (to 
 	if err = os.MkdirAll(lp(filepath.Join(s.dst, dir)), 0o777); err != nil {
 		return "", err
 	}
-	x := filepath.Ext(name)
 	sum := ""
 	for n := 1; ; n++ {
 		to = filepath.Join(dir, name)
 		if n > 1 {
-			to = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, x), n, x))
+			to = filepath.Join(dir, numbered(name, n))
 		}
 		if strings.EqualFold(filepath.Join(s.dst, to), from) { // liegt schon richtig
 			s.moved++
