@@ -28,12 +28,24 @@ var bgColor = color.RGBA{3, 6, 5, 255}
 //	                  Regler, läuft das 3D kurz an und es wird neu aufgenommen.
 func (g *game) drawBackground(screen *ebiten.Image, q, sw, sh int) {
 	screen.Fill(bgColor)
+	face := app.BgFace()
+	draw := func(dst *ebiten.Image) {
+		if face {
+			g.nest.draw(dst, whiteImg, g.faceFrac, func() { g.drawFace(dst) })
+		} else {
+			g.nest.draw(dst, whiteImg, 0, nil)
+		}
+	}
+	if face != g.faceOn { // umgeschaltet: Das Standbild dazu ist ein anderes
+		g.faceOn = face
+		g.dropStill()
+	}
 	if q != app.BgStill {
 		g.dropStill()
 		g.aiFree = false
 		g.ensureNest(sw, sh)
 		g.nest.low = q == app.BgLow
-		g.nest.draw(screen, whiteImg)
+		draw(screen)
 		return
 	}
 	// Läuft das 3D nicht (Programmstart, Fenstergröße geändert), das gespeicherte
@@ -49,7 +61,7 @@ func (g *game) drawBackground(screen *ebiten.Image, q, sw, sh int) {
 			g.bgImg = ebiten.NewImage(sw, sh)
 		}
 		g.bgImg.Fill(bgColor)
-		g.nest.draw(g.bgImg, whiteImg)
+		draw(g.bgImg)
 	}
 	// Standbild nur wegen Volllast: Die Würmer bleiben stehen und laufen später dort
 	// weiter. Nichts speichern, der PC hat gerade genug zu tun.
@@ -101,12 +113,13 @@ func (g *game) saveStill() {
 	b := g.bgImg.Bounds()
 	img := image.NewRGBA(b)
 	g.bgImg.ReadPixels(img.Pix)
+	name := app.StillImagePath(g.faceOn)
 	go func() {
 		var buf bytes.Buffer
 		if png.Encode(&buf, img) == nil {
-			tmp := app.StillImagePath() + ".tmp"
+			tmp := name + ".tmp"
 			if os.WriteFile(tmp, buf.Bytes(), 0o644) == nil {
-				os.Rename(tmp, app.StillImagePath())
+				os.Rename(tmp, name)
 			}
 		}
 	}()
@@ -114,7 +127,7 @@ func (g *game) saveStill() {
 
 // loadStill lädt die zuletzt gespeicherte Aufnahme, falls vorhanden.
 func (g *game) loadStill() {
-	data, err := os.ReadFile(app.StillImagePath())
+	data, err := os.ReadFile(app.StillImagePath(g.faceOn))
 	if err != nil {
 		return
 	}
@@ -127,7 +140,7 @@ func (g *game) loadStill() {
 type drawSig struct {
 	sw, sh, gw, gh, cx, cy, mx, my, q int
 	tiles                             int64
-	drag, live                        bool
+	drag, live, face                  bool
 	prevOn                            bool
 	prevPath, notice                  string
 	px, py, pw, ph                    int
@@ -141,7 +154,7 @@ func (g *game) unchanged(gw, gh, cx, cy, sw, sh, q int) bool {
 	mx, my := ebiten.CursorPosition()
 	on, path, px, py, pw, ph := app.PreviewState()
 	s := drawSig{sw: sw, sh: sh, gw: gw, gh: gh, cx: cx, cy: cy, mx: mx, my: my, q: q,
-		drag: g.densDrag || g.detDrag || g.spdDrag, live: g.live() || g.nest != nil,
+		drag: g.dragging(), live: g.live() || g.nest != nil, face: app.BgFace(),
 		prevOn: on, prevPath: path, notice: app.BgNotice(), px: px, py: py, pw: pw, ph: ph}
 	if on && app.IsVideo(path) {
 		s.vseq = app.VideoFrame(path, 0, nil)

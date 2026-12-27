@@ -93,6 +93,12 @@ func (g *game) input() {
 		return v
 	}
 	// Regler zuerst (verschlucken die Mausereignisse fürs Raster)
+	if left && g.hudOn && (g.faceDrag || !g.dragging() && g.onSlider4(mx, my)) {
+		g.faceDrag = true
+		g.faceFrac = clampF((float64(mx) - g.trackX2) / g.trackW)
+		g.lastMX, g.lastMY, g.lastBtn = cx, cy, tcl.Button1
+		return
+	}
 	if left && g.hudOn && (g.spdDrag || (!g.densDrag && !g.detDrag && g.onSlider3(mx, my))) {
 		g.spdDrag = true
 		g.spdFrac = clampF((float64(mx) - g.trackX2) / g.trackW)
@@ -112,6 +118,10 @@ func (g *game) input() {
 		return
 	}
 	if !left {
+		if g.faceDrag {
+			g.faceDrag = false
+			go app.SaveFaceDepth(g.faceFrac)
+		}
 		g.densDrag = false
 		g.detDrag = false
 		g.spdDrag = false

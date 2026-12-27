@@ -168,10 +168,36 @@ func (a *app) choose(title, text string, danger bool, buttons ...string) int {
 	return a.chooseLinks(title, text, danger, nil, buttons...)
 }
 
+// choiceCheck: über den Knöpfen eine Auswahl zum Klicken und Scrollen und darunter ein
+// Häkchen. a.check gilt nur für das nächste Fenster.
+type choiceCheck struct {
+	label, help string
+	on          bool
+	opts        []string // die Auswahl
+	optHelps    []string
+	sel         int
+}
+
+func (c *choiceCheck) turn(d int) { c.sel = (c.sel + d + len(c.opts)) % len(c.opts) }
+
+func (c *choiceCheck) width() int {
+	w := runewidth.StringWidth(c.label) + 4
+	for _, o := range c.opts {
+		w = max(w, runewidth.StringWidth(o)+6)
+	}
+	return w
+}
+
 const chooseLink = 1000 // ab hier meldet chooseLinks die angeklickte Zeile des Textes
 
 // chooseLinks: links nennt die Zeilen von text, die man anklicken kann.
 func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, buttons ...string) int {
+	check := a.check
+	a.check = nil
+	extra := 0
+	if check != nil {
+		extra = 4
+	}
 	sel := 0
 	prevBtn := tcl.Button1 | tcl.ButtonSecondary // öffnender Klick zählt nicht
 	bg := colDlg
@@ -190,7 +216,7 @@ func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, b
 		w = max(w, runewidth.StringWidth(l))
 	}
 	all, off, hidden := lines, 0, 0
-	if top := max(a.h-7, 2); len(all) > top { // zu lang: blättern
+	if top := max(a.h-7-extra, 2); len(all) > top { // zu lang: blättern
 		hidden = len(all) - top + 1
 		w = max(w, 40)
 	}
@@ -205,6 +231,9 @@ func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, b
 	for _, b := range buttons {
 		bw += runewidth.StringWidth(b) + 6
 	}
+	if check != nil {
+		w = max(w, check.width())
+	}
 	w = max(w, bw, runewidth.StringWidth(title)+4) + 4
 	for {
 		if hidden > 0 {
@@ -213,7 +242,7 @@ func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, b
 			lines = append(slices.Clone(all[off:off+n]), hint)
 		}
 		a.draw()
-		x, y, iw := a.box(title, w, len(lines)+5, bg)
+		x, y, iw := a.box(title, w, len(lines)+5+extra, bg)
 		for i, l := range lines {
 			fg := colDlgTx
 			if n := linkAt(i); n >= 0 {
@@ -222,7 +251,15 @@ func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, b
 			}
 			a.solid(x, y+1+i, fit(l, iw), fg, bg)
 		}
-		by := y + len(lines) + 2
+		by := y + len(lines) + 2 + extra
+		cy := y + len(lines) + 4
+		if check != nil {
+			ow := check.width()
+			a.solid(x, cy-2, "◄ "+fit(check.opts[check.sel], ow-4)+" ►", colBlack, colMark)
+			a.tip(x, cy-2, ow, check.optHelps[check.sel]+"\nUmstellen: klicken, Mausrad oder Pfeile auf und ab.")
+			a.solid(x, cy, "["+map[bool]string{true: "✔", false: " "}[check.on]+"] "+check.label, colMark, bg)
+			a.tip(x, cy, runewidth.StringWidth(check.label)+4, check.help)
+		}
 		bx := x + (iw-bw)/2
 		zones := make([][2]int, len(buttons)) // x-Bereiche der Knöpfe für Klicks
 		for i, b := range buttons {
@@ -237,9 +274,17 @@ func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, b
 				a.tip(start, by, bx-2-start, h)
 			}
 		}
-		a.keepOut = rect{x - 2, y - 1, iw + 4, len(lines) + 5}
+		a.keepOut = rect{x - 2, y - 1, iw + 4, len(lines) + 5 + extra}
 		switch ev := a.next().(type) {
 		case *tcl.EventKey:
+			if check != nil && (ev.Key() == tcl.KeyUp || ev.Key() == tcl.KeyDown) {
+				check.turn(map[bool]int{true: -1, false: 1}[ev.Key() == tcl.KeyUp])
+				continue
+			}
+			if check != nil && ev.Key() == tcl.KeyRune && (ev.Rune() == ' ' || ev.Rune() == 'i' || ev.Rune() == 'I') {
+				check.on = !check.on
+				continue
+			}
 			if hidden > 0 {
 				d := map[tcl.Key]int{tcl.KeyUp: -1, tcl.KeyDown: 1, tcl.KeyPgUp: -10, tcl.KeyPgDn: 10}[ev.Key()]
 				if d != 0 {
@@ -263,6 +308,18 @@ func (a *app) chooseLinks(title, text string, danger bool, links map[int]bool, b
 			press1 := btn&tcl.Button1 != 0 && prevBtn&tcl.Button1 == 0
 			press2 := btn&tcl.ButtonSecondary != 0 && prevBtn&tcl.ButtonSecondary == 0
 			prevBtn = btn
+			if check != nil && btn&(tcl.WheelUp|tcl.WheelDown) != 0 {
+				check.turn(map[bool]int{true: -1, false: 1}[btn&tcl.WheelUp != 0])
+				continue
+			}
+			if check != nil && press1 && my == cy-2 && mx >= x && mx < x+check.width() {
+				check.turn(map[bool]int{true: -1, false: 1}[mx < x+2])
+				continue
+			}
+			if check != nil && press1 && my == cy && mx >= x && mx < x+runewidth.StringWidth(check.label)+4 {
+				check.on = !check.on
+				continue
+			}
 			if n := linkAt(my - y - 1); press1 && n >= 0 && mx >= x && mx < x+iw {
 				return chooseLink + n
 			}

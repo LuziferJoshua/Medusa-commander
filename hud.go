@@ -43,6 +43,15 @@ func (g *game) drawHUD(screen *ebiten.Image) {
 	g.trackX, g.trackY, g.trackW = x0, yDens, trackW
 	g.trackX2, g.trackY2 = x0, yDet
 	g.trackY3 = ySpd
+	yTop := ySpd
+	if app.BgFace() {
+		yTop = float64(g.h) - g.cellH*5.9
+	}
+	g.trackY4 = yTop
+	yShow := ySpd // die oberste Zeile zählt erst, wenn die Leiste schon da ist: Dort liegen sonst Dateien
+	if g.hudOn {
+		yShow = yTop
+	}
 
 	// gemeinsamer Hintergrundkasten (bis kurz vor den rechten Fensterrand)
 	boxX := x0 - 84
@@ -53,16 +62,32 @@ func (g *game) drawHUD(screen *ebiten.Image) {
 	mx, my := ebiten.CursorPosition()
 	// Zone endet oberhalb der F-Tasten-Menüzeile unten – dort bleibt es unsichtbar.
 	hovering := float64(mx) >= boxX-24 && float64(mx) <= boxR+8 &&
-		float64(my) >= ySpd-g.cellH*1.1 && float64(my) <= yDens+g.cellH*0.7
+		float64(my) >= yShow-g.cellH*1.1 && float64(my) <= yDens+g.cellH*0.7
 	if app.HudBlocked(int(float64(mx)/g.cellW), int((float64(my)-g.top)/g.cellH)) { // Menü, Fenster oder Warteschlange davor
 		hovering = false
 	}
-	g.hudOn = hovering || g.spdDrag || g.detDrag || g.densDrag
-	if !hovering && !g.spdDrag && !g.detDrag && !g.densDrag {
+	g.hudOn = hovering || g.dragging()
+	if !g.hudOn {
 		return
 	}
-	vector.DrawFilledRect(screen, float32(boxX), float32(ySpd-g.cellH*0.55),
-		float32(boxR-boxX), float32(yDens-ySpd+g.cellH*1.1), hudBG, false)
+	vector.DrawFilledRect(screen, float32(boxX), float32(yTop-g.cellH*0.55),
+		float32(boxR-boxX), float32(yDens-yTop+g.cellH*1.1), hudBG, false)
+
+	// Gesicht-Regler: wie weit vorn es zwischen den Tentakeln steht
+	if app.BgFace() {
+		g.txt(screen, "Gesicht", x0-80, yTop-g.cellH*0.45, hudTxt)
+		vector.StrokeLine(screen, float32(x0), float32(yTop), float32(x0+trackW), float32(yTop), 3, hudTrk, true)
+		fkx := x0 + g.faceFrac*trackW
+		vector.StrokeLine(screen, float32(x0), float32(yTop), float32(fkx), float32(yTop), 3, hudFill, true)
+		vector.DrawFilledCircle(screen, float32(fkx), float32(yTop), 7, hudKnob, true)
+		where := "zwischen den Tentakeln"
+		if g.faceFrac < 0.02 {
+			where = "hinter allen Tentakeln"
+		} else if g.faceFrac > 0.98 {
+			where = "vor allen Tentakeln"
+		}
+		g.txt(screen, fmt.Sprintf("%3.0f%%  %s", g.faceFrac*100, where), x0+trackW+16, yTop-g.cellH*0.45, hudTxt)
+	}
 
 	// Tempo-Regler (Animationsgeschwindigkeit)
 	g.txt(screen, "Tempo", x0-76, ySpd-g.cellH*0.45, hudTxt)
@@ -112,3 +137,9 @@ func (g *game) onSlider3(mx, my int) bool {
 	return float64(mx) >= g.trackX2-12 && float64(mx) <= g.trackX2+g.trackW+12 &&
 		float64(my) >= g.trackY3-13 && float64(my) <= g.trackY3+13
 }
+func (g *game) onSlider4(mx, my int) bool {
+	return app.BgFace() && float64(mx) >= g.trackX2-12 && float64(mx) <= g.trackX2+g.trackW+12 &&
+		float64(my) >= g.trackY4-13 && float64(my) <= g.trackY4+13
+}
+
+func (g *game) dragging() bool { return g.densDrag || g.detDrag || g.spdDrag || g.faceDrag }

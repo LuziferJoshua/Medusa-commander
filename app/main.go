@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,9 +60,10 @@ type app struct {
 	kbMode          bool       // zuletzt mit den Pfeiltasten geblättert: Voransicht folgt dem Cursor
 	keyAt           time.Time  // wann zuletzt geblättert wurde
 	kbTimer         *time.Timer
-	regions         []region // Hilfetext-Flaechen der aktuellen Ausgabe
-	keepOut         rect     // offenes Menü: Die Erklärung kommt daneben, nicht darüber
-	tipShown        bool     // ob gerade eine Blase/Vorschau sichtbar ist
+	regions         []region     // Hilfetext-Flaechen der aktuellen Ausgabe
+	keepOut         rect         // offenes Menü: Die Erklärung kommt daneben, nicht darüber
+	check           *choiceCheck // Häkchen für das nächste Fenster (choose)
+	tipShown        bool         // ob gerade eine Blase/Vorschau sichtbar ist
 	hov1, hov2      *time.Timer
 	hov0            *time.Timer
 	run             runner    // Name, der gerade als Lauftext läuft
@@ -149,7 +151,35 @@ func BgQuality() int {
 
 // StillImagePath ist die gespeicherte Aufnahme für das Standbild. Damit läuft
 // das 3D nach einem Neustart im Standbild gar nicht erst an.
-func StillImagePath() string { return filepath.Join(appDir(), "hintergrund.png") }
+func StillImagePath(face bool) string {
+	return filepath.Join(appDir(), map[bool]string{false: "hintergrund.png", true: "hintergrund-gesicht.png"}[face])
+}
+
+// BgFace: Das Medusa-Gesicht schaut zwischen den Tentakeln hervor.
+func BgFace() bool { return !bgNoFace.Load() }
+
+var bgNoFace atomic.Bool
+
+// FaceDepth: Stellung des Reglers „Gesicht“ vom letzten Mal.
+func FaceDepth() float64 {
+	b, err := os.ReadFile(faceFile())
+	if v, e := strconv.ParseFloat(strings.TrimSpace(string(b)), 64); err == nil && e == nil && v >= 0 && v <= 1 {
+		return v
+	}
+	return 0.88
+}
+
+func SaveFaceDepth(v float64) {
+	os.WriteFile(faceFile(), strconv.AppendFloat(nil, v, 'f', 3, 64), 0o644)
+}
+
+func faceFile() string { return filepath.Join(appDir(), "gesicht.txt") }
+
+func (a *app) toggleFace() {
+	a.cfg.NoFace = !a.cfg.NoFace
+	bgNoFace.Store(a.cfg.NoFace)
+	a.cfg.save()
+}
 
 // setBg stellt die Stufe um und merkt sie sich sofort (überlebt den Neustart).
 // Menü, Einstellungen und Tasten gehen alle hier durch.
@@ -180,6 +210,7 @@ func Run(s tcl.Screen) {
 	adbPrioWant.Store(int32(a.cfg.adbPrio()))
 	adbShowMtp.Store(a.cfg.AdbMtp)
 	a.setBg(a.cfg.BgQuality)
+	bgNoFace.Store(a.cfg.NoFace)
 	bgAutoOff.Store(a.cfg.NoBgAuto)
 	bgAIOff.Store(a.cfg.NoBgAI)
 	if a.cfg.BgWeak = min(max(a.cfg.BgWeak, 0), BgStill); !a.cfg.NoBgAuto {
@@ -1714,8 +1745,9 @@ func (a *app) medusaItems() []item {
 			doneSound(nil, 0) // gleich zum Anhören
 		}},
 		{"Kopieren: " + map[bool]string{true: "Automatik (ohne Nachfrage)", false: "Nachfragen (Fenster erscheint)"}[a.cfg.AutoCopy] + " – umschalten", "", func() { a.cfg.AutoCopy = !a.cfg.AutoCopy; a.cfg.save() }},
-		{"Beim Löschen: " + delModeText(a.cfg.DelMode) + " – umschalten", "", func() { a.cfg.DelMode = (a.cfg.DelMode + 1) % delModes; a.cfg.save() }},
+		{"Beim Löschen: " + delModeText(a.cfg.DelMode) + " ...", "", a.delMenu},
 		{"Hintergrund: " + a.bgText() + " – umschalten", "", a.cycleBg},
+		{"Medusa-Gesicht im Hintergrund: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoFace] + " – umschalten", "", a.toggleFace},
 		{"Vorschau für Audiodateien: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoAudioPrev] + " – umschalten", "", func() { a.cfg.NoAudioPrev = !a.cfg.NoAudioPrev; a.cfg.save() }},
 		{"Vorschau-Speicher auf der Platte ...", "", a.thumbMenu},
 		{"Videovorschau mit Ton: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoVideoSound] + " – umschalten", "", a.toggleSound},

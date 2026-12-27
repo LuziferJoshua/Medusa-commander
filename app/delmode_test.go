@@ -37,3 +37,23 @@ func TestDeleteMode(t *testing.T) {
 	}
 	t.Logf("%+v", binOf(d))
 }
+
+// Jede Einstellung hat eine Erklärung, und „Immer so“ gilt nur für ein Fenster.
+func TestDeleteAlways(t *testing.T) {
+	for m := range delModes {
+		if menuHelp("● "+delModeText(m)) == "" {
+			t.Error("Erklärung fehlt:", delModeText(m))
+		}
+	}
+	a := &app{}
+	for m, want := range map[int]bool{delWindows: false, delWipe: true} {
+		a.cfg.DelMode = m
+		p := filepath.Join(t.TempDir(), "x")
+		if wipe, ok := a.askDelete("x", []string{p}, 1); noBin([]string{p}, 1) == "" && (!ok || wipe != want) {
+			t.Error(delModeText(m), wipe, ok)
+		}
+	}
+	if a.check != nil {
+		t.Error("Häkchen blieb stehen")
+	}
+}

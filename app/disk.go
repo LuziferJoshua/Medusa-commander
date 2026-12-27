@@ -287,7 +287,8 @@ type config struct {
 	TreeL, TreeR bool
 	CPUMax       int    // Handy-Kopien bremsen ab dieser CPU-Last, 0 = nie
 	NoProto      bool   // nach der Kopie kein vollständiges Protokoll zeigen
-	DelMode      int    // Löschen: delAskBin, delAskWipe oder delWindows
+	DelMode      int    // Löschen: delAskBin, delAskWipe, delWindows oder delWipe
+	NoFace       bool   // kein Medusa-Gesicht hinter den Tentakeln
 	NoDefAsk     bool   // vor Handy-Kopien nicht mehr vor Defender warnen
 	DefenderSeen string // Ergebnis der letzten Defender-Prüfung beim Start
 	Defender     bool   // Defender-Echtzeitprüfung während des Kopierens aussetzen

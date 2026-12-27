@@ -175,9 +175,14 @@ func (n *nest) step(dt float64) {
 
 // draw zeichnet alle sichtbaren Würmer als runde, feuchte Tuben (GPU-Dreiecke),
 // tiefensortiert. Puffer werden wiederverwendet (keine Allokation pro Frame).
-func (n *nest) draw(screen *ebiten.Image, white *ebiten.Image) {
+// draw malt von hinten nach vorn. face (oder nil) kommt dazwischen: Der Anteil back
+// der Tentakel liegt dahinter.
+func (n *nest) draw(screen *ebiten.Image, white *ebiten.Image, back float64, face func()) {
 	vis := n.vis()
 	if vis == 0 {
+		if face != nil {
+			face()
+		}
 		return
 	}
 	order := make([]int, vis)
@@ -219,13 +224,21 @@ func (n *nest) draw(screen *ebiten.Image, white *ebiten.Image) {
 		cr = max(3, (cr-1)/3+1)
 		ringSpacing *= 3
 	}
-	for _, oi := range order {
+	at := int(math.Round(float64(vis) * back))
+	for i, oi := range order {
+		if face != nil && i == at {
+			flush()
+			face()
+		}
 		if len(n.vbuf) > maxV {
 			flush()
 		}
 		ribbonWorm(n.worms[oi], cr, sub, ringSpacing, n.clock, n.detail, n.agitation, &n.vbuf, &n.ibuf)
 	}
 	flush()
+	if face != nil && at >= vis {
+		face()
+	}
 }
 
 func avgZ(s *worm) float64 {

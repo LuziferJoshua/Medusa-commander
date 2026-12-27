@@ -38,6 +38,8 @@ type game struct {
 	vidPath                string
 	asc                    float64
 	nest                   *nest
+	face3D                 *ebiten.Image // Medusa-Gesicht hinter den Tentakeln
+	faceOn                 bool
 	aiFree                 bool // eine KI rechnet, der Grafikspeicher ist hergegeben
 	last                   time.Time
 	w, h                   int
@@ -57,9 +59,11 @@ type game struct {
 	detDrag                bool
 	spdFrac                float64 // Tempo-Regler 0..1
 	spdDrag                bool
+	faceFrac               float64 // Gesicht-Regler: 0 = hinter allen Tentakeln, 1 = davor
+	faceDrag               bool
 	trackX, trackY, trackW float64
 	trackX2, trackY2       float64
-	trackY3                float64
+	trackY3, trackY4       float64
 	forceDens              float64
 	forceDet               float64
 	bgImg                  *ebiten.Image // Standbild: die Aufnahme der Würmer in voller Qualität
@@ -113,14 +117,14 @@ func (g *game) Update() error {
 	} else { // verdeckt oder im Hintergrund bremst Windows selbst
 		app.BgFrames(0)
 	}
-	if g.densDrag || g.detDrag || g.spdDrag {
+	if g.dragging() {
 		g.liveUntil = now.Add(1200 * time.Millisecond) // Standbild: kurz live laufen lassen, dann neu aufnehmen
 	}
 	if g.nest != nil {
 		target := 0.35
 		if app.Active() > 0 {
 			target = 3.9 // beschleunigte Bewegung während der Arbeit (50 % schneller als zuvor 2.6)
-		} else if g.densDrag || g.detDrag || g.spdDrag {
+		} else if g.dragging() {
 			target = 1.6 // leicht nervös, während man an einem Regler zieht
 		}
 		g.nest.agitation += (target - g.nest.agitation) * math.Min(1, dt*2.5)
@@ -334,7 +338,7 @@ func main() {
 	}
 	g.cells = make([]tcl.Cell, 120*40)
 	// Startwerte der Regler: Dichte 100 %, Detail 4 %, Tempo ≈ 0,3x
-	g.densFrac, g.detFrac, g.spdFrac = 1.0, 0.04, 0.15
+	g.densFrac, g.detFrac, g.spdFrac, g.faceFrac = 1.0, 0.04, 0.15, app.FaceDepth()
 	g.title = title
 	winSingleInstance(title) // nur eine Instanz: zweite zeigt die vorhandene und endet
 	app.CrashLog()
