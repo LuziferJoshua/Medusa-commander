@@ -19,7 +19,7 @@ Medusa ist ein Dateimanager für Windows im Stil des Norton Commander. Gebaut is
 
 Das Setup liegt unter **[Releases](../../releases)**: ZIP laden, entpacken, `Medusa-Setup-….exe` starten.
 
-- **Zwei Fassungen:** Die **Fast-Version** enthält die abschaltbare Defender-Beschleunigung, Microsoft Defender meldet sie derzeit (vermutlich ein Fehlalarm). Die **Slow-Version** (Dateiname mit „Slow“) ist dasselbe Programm ohne diese Funktion.
+- **Windows-Defender meldet das Setup derzeit** als `Trojan:Win32/Wacatac.C!ml`. Wir halten das für einen Fehlalarm, von Microsoft bestätigt ist das noch nicht. Bei VirusTotal schlugen am 27.12.2026 insgesamt 2 von 68 Scannern an (Microsoft und Trapmine), beide über maschinelles Lernen. Eine Testfassung ganz ohne die Defender-Beschleunigung wurde genauso gemeldet, an dieser Funktion liegt es also offenbar nicht. Bitte nicht den Virenschutz abschalten. Wer unsicher ist, wartet lieber ab.
 - Das Setup ist nicht signiert. Windows SmartScreen kann deshalb warnen. Die SHA-256-Prüfsumme steht bei jedem Release.
 - `adb` für Android-Handys ist enthalten.
 
