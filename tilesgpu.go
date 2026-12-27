@@ -152,11 +152,33 @@ func (g *game) drawTile(dst *ebiten.Image, t app.Tile, r image.Rectangle) {
 			op.GeoM.Scale(sc, sc)
 			op.GeoM.Translate(float64(x)+(float64(w)-iw*sc)/2, float64(y)+(float64(h)-ih*sc)/2)
 			dst.DrawImage(img, op)
+			g.drawSize(dst, t, x+w-(w-float32(iw*sc))/2, y+h-(h-float32(ih*sc))/2, w, h)
 			return
 		}
 	}
 	vector.StrokeRect(dst, x+1, y+1, w-2, h-2, 1.5, edge, false)
 	g.drawSymbol(dst, t, x+w/2, y+h/2, h*0.76, c)
+	g.drawSize(dst, t, x+w-2, y+h-2, w, h)
+}
+
+// drawSize schreibt die Größe schwarz auf ein kleines helles Schild, dessen Ecke unten
+// rechts bei x, y liegt: So ist sie auch auf dunklen Bildern zu lesen.
+func (g *game) drawSize(dst *ebiten.Image, t app.Tile, x, y, w, h float32) {
+	if t.Size == "" {
+		return
+	}
+	f := &text.GoTextFace{Source: g.src, Size: max(tileFont(g.face.Size, t.Font)*0.72, 10)}
+	tw, th := text.Measure(t.Size, f, 0)
+	bw, bh := float32(tw)+6, float32(th)
+	if bw > w*0.8 || bh > h*0.4 { // winzige Kachel: Das Bild geht vor
+		return
+	}
+	x, y = x-bw-2, y-bh-2
+	vector.DrawFilledRect(dst, x, y, bw, bh, color.RGBA{205, 210, 200, 215}, false)
+	op := &text.DrawOptions{}
+	op.GeoM.Translate(math.Round(float64(x)+3), math.Round(float64(y)))
+	op.ColorScale.ScaleWithColor(color.RGBA{0, 0, 0, 255})
+	text.Draw(dst, t.Size, f, op)
 }
 
 func (g *game) drawSymbol(dst *ebiten.Image, t app.Tile, cx, cy, s float32, c color.RGBA) {

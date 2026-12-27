@@ -715,6 +715,9 @@ func (a *app) rows() int { return max(a.h-9, 1) }
 
 func (a *app) drawPanel(i int) {
 	p := a.p[i]
+	if !p.thumbs {
+		sums.ask(i, nil, a.jobsActive() > 0 || a.copying())
+	}
 	x0, w := a.panelX(i)
 	h := a.h - 2
 	fr := colFrame

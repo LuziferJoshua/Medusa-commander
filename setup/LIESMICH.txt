@@ -116,6 +116,8 @@ SPEZIALFUNKTIONEN
     Betriebssystems (Windows oder Linux) bleiben außen vor. Einzeln
     markiert kommen sie mit. Auch Sicherungen eines Linux-Systems (etwa
     „timeshift“) werden erkannt.
+  • Große Symbole zeigen in der Ecke die Größe, bei Ordnern die Summe des
+    Inhalts. Gezählt wird im Hintergrund, nie während einer Kopie.
   • „Dateien sortieren“ fragt zuerst, welche Arten mitkommen, von Bildern
     bis zu 3D-Druck & CAD, Laser, Plotter & CNC (auch Formate der
     Hersteller), Grafik & Design und BIOS & Firmware. Anfangs aus sind

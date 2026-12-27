@@ -115,8 +115,9 @@ type Tile struct {
 	NameH      int     // Zeilen für den Namen, ganz unten
 	Font       float64 // Schriftgröße im Vergleich zu den Listen
 	Fg, Bg     tcl.Color
-	Solid      bool  // Name auf farbigem Grund (Cursor)
-	Stamp      int64 // Zeit und Größe der Datei: anders = überschrieben
+	Solid      bool   // Name auf farbigem Grund (Cursor)
+	Size       string // steht klein in der Ecke, "" = unbekannt
+	Stamp      int64  // Zeit und Größe der Datei: anders = überschrieben
 }
 
 var (
@@ -224,6 +225,23 @@ func (a *app) indexAt(i, mx, my int) int {
 	return k
 }
 
+// tileSize: Größe für die Ecke der Kachel, bei Laufwerken die ganze. Ordner: siehe sums.
+func (a *app) tileSize(e *entry) string {
+	switch {
+	case e.up || e.quick:
+		return ""
+	case e.size >= 0 && (!e.dir || e.size > 0):
+		return human(e.size)
+	case e.path != "":
+		for _, d := range a.drives {
+			if d.total > 0 && samePath(d.root, e.path) {
+				return human(d.total)
+			}
+		}
+	}
+	return ""
+}
+
 // drawThumbs zeichnet das Fenster als Raster großer Symbole mit Bildvorschau.
 func (a *app) drawThumbs(i int) {
 	p := a.p[i]
@@ -232,6 +250,7 @@ func (a *app) drawThumbs(i int) {
 	size := tileSizes[a.tileStep()]
 	p.gcols, p.grows = cols, rows
 	p.top = clamp(min(p.top/cols, max((len(p.entries)+cols-1)/cols-rows, 0)), p.cur/cols-rows+1, p.cur/cols) * cols
+	count, want := sumsHere(p), []sumWant(nil)
 	for idx := range cols * rows {
 		k := p.top + idx
 		if k >= len(p.entries) {
@@ -240,6 +259,11 @@ func (a *app) drawThumbs(i int) {
 		e := &p.entries[k]
 		x, y := x0+1+(idx%cols)*tw, bodyY+(idx/cols)*th
 		t := Tile{Kind: tileKind(e), Ext: tileExt(e), X: x, Y: y, W: tw - 1, H: th, NameH: size.name, Font: size.font, Name: e.name}
+		if t.Size = a.tileSize(e); count && e.dir && !e.up && !e.quick && !e.link {
+			full := p.full(*e)
+			want = append(want, sumWant{full, e.mtime})
+			t.Size = sums.show(full)
+		}
 		if th > 6 { // eine Zeile Abstand zur nächsten Reihe
 			t.H--
 		}
@@ -267,6 +291,7 @@ func (a *app) drawThumbs(i int) {
 		}
 		a.tiles = append(a.tiles, t)
 	}
+	sums.ask(i, want, a.jobsActive() > 0 || a.copying())
 	if i == a.act || !a.p[a.act].thumbs {
 		a.tileStock(p, false)
 	}

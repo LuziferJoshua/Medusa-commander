@@ -28,6 +28,7 @@ func (c *idxChange) add(m *map[string]bool, paths ...string) {
 			*m = map[string]bool{}
 		}
 		(*m)[filepath.Clean(p)] = true
+		sums.drop(p)
 	}
 }
 
@@ -61,6 +62,15 @@ func (c *idxChange) moved(from, to string) {
 
 // ofPlan: ein fertiger (oder abgebrochener) Kopierauftrag.
 func (c *idxChange) ofPlan(p *plan, move bool) {
+	was := map[string]bool{}
+	for _, f := range p.files {
+		for _, path := range []string{f.dst, f.src} {
+			if d := filepath.Dir(path); !was[d] && (move || path == f.dst) && !isDevicePath(path) {
+				was[d] = true
+				sums.drop(d)
+			}
+		}
+	}
 	for _, f := range p.files {
 		if kindOf(f.src) != 0 {
 			c.files(f.dst)
