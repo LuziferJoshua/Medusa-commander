@@ -133,9 +133,12 @@ func (g *game) Update() error {
 	}
 	g.eyeT += dt
 	if g.nest != nil {
+		g.nest.whip = g.faceWork
+	}
+	if g.nest != nil {
 		target := 0.35
 		if app.Active() > 0 {
-			target = 3.9 // beschleunigte Bewegung während der Arbeit (50 % schneller als zuvor 2.6)
+			target = 2.2 // sie kriechen schneller, dazu peitschen die Schwänze (whip)
 		} else if g.dragging() {
 			target = 1.6 // leicht nervös, während man an einem Regler zieht
 		}

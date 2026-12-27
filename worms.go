@@ -46,6 +46,8 @@ type nest struct {
 	speedMul  float64 // Tempo-Regler (0..) Multiplikator der Animationsgeschwindigkeit
 	r         *rand.Rand
 	agitation float64         // 0.3 = ruhig (Leerlauf), ~3 = unruhig (Arbeit/Reglerzug)
+	whip      float64         // 0..1: Bei der Arbeit peitschen die Schwänze
+	whipT     float64         // Takt dazu in Sekunden
 	vbuf      []ebiten.Vertex // pro Frame wiederverwendet (keine Neu-Allokation)
 	ibuf      []uint16
 }
@@ -159,6 +161,7 @@ func (n *nest) step(dt float64) {
 	if sp <= 0 {
 		sp = 1
 	}
+	n.whipT += dt * math.Pow(sp, 0.35)      // der Regler wirkt gedämpft, sonst wird es ein Zeitlupen-Wedeln
 	dt *= sp                                // Tempo-Regler
 	n.clock += dt * (0.6 + 0.5*n.agitation) // Gliederwelle; bei Arbeit schneller
 	for _, s := range n.worms[:n.vis()] {
@@ -233,7 +236,7 @@ func (n *nest) draw(screen *ebiten.Image, white *ebiten.Image, back float64, fac
 		if len(n.vbuf) > maxV {
 			flush()
 		}
-		ribbonWorm(n.worms[oi], cr, sub, ringSpacing, n.clock, n.detail, n.agitation, &n.vbuf, &n.ibuf)
+		ribbonWorm(n.worms[oi], cr, sub, ringSpacing, n.clock, n.detail, n.agitation, n.whip, n.whipT, &n.vbuf, &n.ibuf)
 	}
 	flush()
 	if face != nil && at >= vis {
@@ -275,7 +278,7 @@ func smoothstep(e0, e1, x float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
-func ribbonWorm(s *worm, cr, sub int, ringSpacing, clock, sharp, agit float64, verts *[]ebiten.Vertex, idx *[]uint16) {
+func ribbonWorm(s *worm, cr, sub int, ringSpacing, clock, sharp, agit, whip, whipT float64, verts *[]ebiten.Vertex, idx *[]uint16) {
 	bn := len(s.body)
 	if bn < 3 {
 		return
@@ -337,6 +340,28 @@ func ribbonWorm(s *worm, cr, sub int, ringSpacing, clock, sharp, agit float64, v
 	add(lp.x, lp.y, lp.z, radJoint(last))
 	if len(nodes) > 1 { // erste Normale aus der zweiten übernehmen (Startpunkt)
 		nodes[0].nx, nodes[0].ny = nodes[1].nx, nodes[1].ny
+	}
+
+	// PEITSCHEN: wie ein Eidechsenschwanz, den die Eidechse abgeworfen hat. Die hintere
+	// Hälfte biegt sich ab einem festen Punkt, zur Spitze hin immer stärker, in Schüben.
+	// Gedreht werden die Teilstücke selbst, so bleibt die Länge erhalten.
+	if whip > 0.01 && len(nodes) > 4 {
+		// Schub: heftiges Schlagen, dann kurz nur Zucken; jeder Schwanz in seinem Takt
+		burst := 0.30 + 0.70*smoothstep(-0.35, 0.45, math.Sin(whipT*(1.0+0.35*math.Sin(s.seedf))+s.seedf*1.9))
+		ph := whipT*(18+4*math.Sin(s.seedf*3.1)) + s.seedf
+		ph += 0.55 * math.Sin(ph) // schnell ausholen, kurz stehen: ein Schlag statt gleichmäßigem Pendeln
+		side := 0.55 * math.Sin(whipT*2.3+s.seedf*2.7)
+		anchor := int(float64(len(nodes)) * (0.50 + 0.12*math.Sin(s.seedf*5)))
+		oldX, oldY := nodes[anchor].x, nodes[anchor].y
+		for i := anchor - 1; i >= 0; i-- {
+			dx, dy := nodes[i].x-oldX, nodes[i].y-oldY
+			oldX, oldY = nodes[i].x, nodes[i].y
+			u := float64(anchor-i) / float64(anchor)
+			th := whip * burst * math.Pow(u, 1.2) * (1.25*math.Sin(u*5.2-ph) + side)
+			sn, cs := math.Sincos(th)
+			nodes[i].x = nodes[i+1].x + dx*cs - dy*sn
+			nodes[i].y = nodes[i+1].y + dx*sn + dy*cs
+		}
 	}
 
 	// SCHLÄNGELN: eine seitliche Welle wandert über den Körper (zeitabhängig),
