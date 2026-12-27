@@ -176,6 +176,7 @@ type sortChoice struct {
 	Custom             string
 	Cat                int  // catIn ...
 	NoSmall            bool // keine eigenen Ordner für Kleines
+	NoSeries           bool // Serien wie andere Videos
 	Whole              bool // auch Programm-, Projekt- und DVD-Ordner sortieren
 }
 
@@ -206,6 +207,7 @@ type sortJob struct {
 	off    map[string]bool // abgewählte Arten, nil = keine Auswahl getroffen
 	cat    int             // nach Herkunft: Kamera, WhatsApp, Download ... (catIn ...)
 	small  bool            // Kleines in eigene Ordner
+	series bool            // Serien in eigene Ordner
 	whole  bool            // auch Programm-, Projekt- und DVD-Ordner
 	move   bool
 	same   int                 // sameNumber ...
@@ -233,6 +235,8 @@ type sortFound struct {
 	system   int // Systemdateien
 	empty    int // 0 Byte, bleiben liegen
 	small    int
+	series   int // Folgen von Serien
+	shows    map[string]bool
 	sets     int // Images aus mehreren Dateien, virtuelle Rechner
 	kept     int // Programm-, Projekt- und DVD-Ordner
 	keptName []string
@@ -376,6 +380,12 @@ func (a *app) organizeFrom(src []source) {
 			}
 			return "in eigene Ordner"
 		}, func(int) { c.NoSmall = !c.NoSmall }, "Bilder und Videos unter 320 x 240 Punkten und Audio unter einer Minute kommen nach Kleine Bilder, Kleine Videos und Kleine Audios. So bleiben Symbole, Vorschaubilder und Signaltöne unter sich. Gilt für „Art und Aufnahmedatum“."},
+		{"Serien", func() string {
+			if c.NoSeries {
+				return "wie alle Videos"
+			}
+			return "je Serie ein Ordner"
+		}, func(int) { c.NoSeries = !c.NoSeries }, "Videos, die gleich heißen und sich nur in der Nummer unterscheiden, kommen in einen Ordner mit dem Namen der Serie: Videos, Serien, Polizeiruf 110. Medusa erkennt S01E02, 1x02, Folge 12, Staffel 1 und einfache Nummern ab zwei Folgen. Aufnahmen von Kamera und Handy zählen nicht dazu. Gilt für „Art und Aufnahmedatum“."},
 		{"Programm- und Projektordner", func() string {
 			if c.Whole {
 				return "auch sortieren"
@@ -439,7 +449,7 @@ func (a *app) organizeFrom(src []source) {
 		a.cfg.save()
 	}
 	job.way, job.other, job.whole = c.Way, c.Other, c.Whole
-	job.cat, job.small = c.Cat, !c.NoSmall
+	job.cat, job.small, job.series = c.Cat, !c.NoSmall, !c.NoSeries
 	if c.Way == byKind && c.Music > 0 && c.Custom == "" {
 		job.music = musicPresets[c.Music-1].levels
 	}
@@ -510,7 +520,7 @@ func (a *app) organizeFrom(src []source) {
 		if len(left) > 0 {
 			t += fmt.Sprintf("\n\n⚠ %d ließen sich nicht verschieben und liegen noch am alten Platz:\n%s", len(left), strings.Join(left[:min(len(left), 6)], "\n"))
 		}
-		if noProto || err != nil || len(left) > 0 {
+		if t += p.empty.text(); noProto || err != nil || len(left) > 0 {
 			a.message(title, t)
 		}
 		if !noProto {
@@ -667,6 +677,13 @@ type sortRow struct {
 
 func (r sortRow) line() string { return thousands(int64(r.n)) + " " + r.text }
 
+func (f *sortFound) showText() string {
+	if len(f.shows) == 1 {
+		return "1 Serie"
+	}
+	return thousands(int64(len(f.shows))) + " Serien"
+}
+
 func (f *sortFound) rows() []sortRow {
 	all := []sortRow{
 		{f.placed, "placed", "liegen schon richtig"}, {f.same, "same", "mit gleichem Inhalt gibt es am Ziel schon, sie bleiben liegen"},
@@ -674,6 +691,7 @@ func (f *sortFound) rows() []sortRow {
 		{f.stay, "stay", "mit gleichem Namen gibt es am Ziel schon, die vorhandenen bleiben"},
 		{f.over, "over", "ersetzen eine vorhandene Datei (wird überschrieben)"},
 		{f.undated, "undated", "ohne Datum kommen in „" + sortNoDate + "“"}, {f.small, "small", "kleine Bilder, Videos und Audios kommen in eigene Ordner"},
+		{f.series, "series", "Videos gehören zu " + f.showText() + ", je Serie ein eigener Ordner"},
 		{f.sets, "sets", "Archive, Images, virtuelle Rechner, Programme, Modelle, Postfächer und Treiber aus mehreren Dateien bekommen je einen eigenen Ordner"},
 		{f.ollama, "ollama", "Modelle von Ollama bleiben liegen: Verschieben würde Ollama durcheinanderbringen. Mit „Kopieren“ kommen sie mit, jedes in seinem Ordner"},
 		{f.mail, "mail", "Postfächer von Mailprogrammen bleiben liegen: Nach dem Verschieben fände das Programm sie nicht mehr. Mit „Kopieren“ kommen sie mit"},
@@ -881,7 +899,8 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		}
 		return rel
 	}
-	var parts []sortPart // was zu einem Image oder virtuellen Rechner gehören kann, kommt zum Schluss
+	var series map[string]string // Video → Serie
+	var parts []sortPart         // was zu einem Image oder virtuellen Rechner gehören kann, kommt zum Schluss
 	var sets []*sortSet
 	// kind "": nach dem Namen
 	add := func(root, path string, d fs.DirEntry, kind string) error {
@@ -924,9 +943,9 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			p.skip(path, in.Size(), -1, stKind)
 			return nil
 		}
-		if in.Size() == 0 {
+		if in.Size() == 0 && !isPhonePath(path) {
 			found.hit(&found.empty, "empty", path)
-			p.skip(path, 0, -1, stEmpty)
+			p.blank(path, -1)
 			return nil
 		}
 		switch j.way {
@@ -951,10 +970,27 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			levels = append(slices.Clone(levels), "klein")
 		}
 		dir, noDate := place(ctx, levels)
-		for _, was := range []string{"", catOf(rel, ctx.kind)} { // früher anders einsortiert?
+		var before []string // früher anders einsortiert?
+		if s := series[path]; s != "" && ctx.kind == "Videos" {
+			before = append(before, dir)
+			dir, noDate, small = filepath.Join(j.target, "Videos", seriesDir, s), false, false
+			defer func(n int) {
+				if len(p.files) > n {
+					if found.shows == nil {
+						found.shows = map[string]bool{}
+					}
+					found.shows[s] = true
+					found.hit(&found.series, "series", path)
+				}
+			}(len(p.files))
+		}
+		for _, was := range []string{"", catOf(rel, ctx.kind)} {
 			c := ctx
 			c.top, c.sub = "", was
 			d, _ := place(c, levels)
+			before = append(before, d)
+		}
+		for _, d := range before {
 			if old := filepath.Join(d, name); j.way == byKind && d != dir && !samePath(old, path) && !inSrc(old) {
 				if st, err := rdLstat(old); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
 					if h := sum(path); h != "" && h == sum(old) {
@@ -1261,6 +1297,23 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			files = rest
 			now.all = len(files)
 		}
+	}
+	if j.series && j.way == byKind && !j.off["Videos"] {
+		var l, have []string
+		for _, f := range files {
+			if rel := relOf(f.root, f.path); isVideo(f.path) && sortKindPC(rel) == "Videos" && extAllowed(f.path, j.exts) && (catOf(rel, "Videos") == catRest("Videos") || catOf(rel, "Videos") == "Download-Videos") {
+				l = append(l, f.path)
+			}
+		}
+		if len(l) > 0 {
+			d, _ := rdDir(filepath.Join(j.target, "Videos", seriesDir))
+			for _, e := range d {
+				if e.IsDir() {
+					have = append(have, e.Name())
+				}
+			}
+		}
+		series = findSeries(l, have)
 	}
 	now.start = time.Now()
 	for i, f := range files {

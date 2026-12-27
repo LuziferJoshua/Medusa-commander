@@ -47,7 +47,7 @@ const (
 	stSys                  // gehört Windows
 	stKind                 // Art unbekannt (nur Sortieren)
 	stWhole                // Programm- oder Projektordner (nur Sortieren)
-	stEmpty                // 0 Byte (nur Sortieren)
+	stEmpty                // 0 Byte
 	stOff                  // Art abgewählt (nur Sortieren)
 	stNew                  // neu kopiert
 	stTwin                 // gleicher Inhalt liegt schon am Ziel (nur Sortieren)
@@ -77,7 +77,7 @@ var stWhy = [stStates]string{
 	stSys:     "Gehört Windows und bleibt immer, wo sie ist.",
 	stKind:    "Medusa kennt diese Dateiart nicht, sie blieb liegen.",
 	stWhole:   "Gehört zu einem Programm oder Projekt und blieb zusammen.",
-	stEmpty:   "Da ist nichts drin, meist ein abgebrochener Download. Die Datei blieb liegen.",
+	stEmpty:   "Da ist nichts drin, meist ein abgebrochener Download. Sie wurde nicht kopiert, bitte die Quelle prüfen.",
 	stOff:     "Diese Dateiart war in der Auswahl ausgeschaltet, die Datei blieb liegen.",
 	stNew:     "Fertig.",
 	stTwin:    "Eine Datei mit genau demselben Inhalt liegt schon am Ziel.",

@@ -105,7 +105,7 @@ func TestLinuxWrite(t *testing.T) {
 				d := filepath.Join(src, "Fotos", fmt.Sprintf("Jahr %d", i%7), strings.Repeat("ü", i%5+1))
 				os.MkdirAll(d, 0o755)
 				b := bytes.Repeat([]byte{byte(i)}, i*i*7)
-				p := filepath.Join(d, fmt.Sprintf("Bild %d.jpg", i))
+				p := filepath.Join(d, fmt.Sprintf("Bild %d.dat", i))
 				os.WriteFile(p, b, 0o644)
 				os.Chtimes(p, time.Time{}, time.Unix(1e9+int64(i), 123456700))
 			}
@@ -150,7 +150,7 @@ func TestLinuxWrite(t *testing.T) {
 				t.Fatalf("zweiter Lauf: %d neu, %v", len(pl.files), err)
 			}
 			// geänderte Datei ersetzen, Schreibweise egal
-			f := filepath.Join(src, "Fotos", "Jahr 1", "üü", "Bild 1.jpg")
+			f := filepath.Join(src, "Fotos", "Jahr 1", "üü", "Bild 1.dat")
 			os.WriteFile(f, []byte("neu und anders"), 0o644)
 			if j = lxCopy(t, from, dst, policyOverwrite, options{Workers: 2}); len(j.errs) > 0 || j.filesOK.Load() != 1 {
 				t.Fatalf("ersetzen: %d %q", j.filesOK.Load(), j.errs)

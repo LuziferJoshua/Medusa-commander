@@ -279,6 +279,9 @@ func (p *player) run() {
 		dbg("Voransicht fehlgeschlagen: %v", err)
 		if first && err == errNoPicture {
 			if why := videoWhy(p.path); why != "" {
+				if strings.HasPrefix(why, "Unv") || strings.HasPrefix(why, "Beschädigt: M") {
+					why += ". Rechtsklick: Video reparieren"
+				}
 				err = errors.New(why)
 			}
 			videoRemember(p.path, err)

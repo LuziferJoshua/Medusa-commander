@@ -377,6 +377,11 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 		a.fault(err)
 		return
 	}
+	if p.empty.n > 0 && len(p.files)+len(p.dirs)+p.identical == 0 {
+		a.choose(verb, strings.TrimSpace(p.empty.text()), true, "OK")
+		a.reload()
+		return
+	}
 	o, why := a.cfg.suggest(from, to, p)
 	o.Move = move
 	po := policySkip
@@ -398,6 +403,12 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 	}
 	if p.identical > 0 {
 		info = append(info, fmt.Sprintf("%s identische Dateien (%s) werden übersprungen", thousands(int64(p.identical)), human(p.sameBytes)))
+	}
+	if n := p.empty.n; n > 0 {
+		info = append(info, "!"+thousands(int64(n))+" leere Dateien (0 Byte) sind fehlerhaft und werden nicht kopiert")
+		if n == 1 {
+			info[len(info)-1] = "!1 leere Datei (0 Byte) ist fehlerhaft und wird nicht kopiert"
+		}
 	}
 	if n := len(p.problems); n > 0 {
 		info = append(info, fmt.Sprintf("!%d Hinweise beim Einlesen (stehen im Protokoll)", n))
@@ -734,6 +745,7 @@ func buildReport(j *job, skipped int, label string) jobReport {
 	if j.cancelled.Load() || len(j.errs) > len(j.badNames) {
 		t += "\n\nEinfach denselben Auftrag nochmal starten: Fertige Dateien werden übersprungen."
 	}
+	t += j.plan.empty.text()
 	if n := len(j.badNames); n > 0 {
 		t += fmt.Sprintf("\n\nZu lange Namen: %d. Die Liste zum Umbenennen kommt, sobald alle Kopieraufträge fertig sind.", n)
 	}

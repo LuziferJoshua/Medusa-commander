@@ -47,6 +47,7 @@ type plan struct {
 	reasons   map[int32]string // Grund je Datei
 	resMu     *sync.Mutex
 	problems  []string // Hinweise und Fehler beim Einlesen
+	empty     emptyFiles
 }
 
 type policy int
@@ -205,6 +206,10 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 				return err
 			}
 		}
+		return nil
+	}
+	if info.Size() == 0 && neverEmpty(src) && info.Mode().IsRegular() {
+		s.p.blank(src, dir)
 		return nil
 	}
 	it := fileItem{src: src, dst: dst, size: info.Size(), mtime: info.ModTime(), dir: dir}

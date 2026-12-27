@@ -123,6 +123,13 @@ SPEZIALFUNKTIONEN
     Voransicht drehen sich 3D-Modelle, bei Hintergrund „Standbild“ nicht.
   • Bei Videos ohne Bild steht dabei, was fehlt. Leere Dateien (0 Byte) lässt
     „Dateien sortieren“ liegen und zählt sie auf.
+  • Leere Videos, Bilder und Archive (0 Byte) werden nicht kopiert. Die Meldung
+    nach dem Kopieren zählt sie auf.
+  • Rechtsklick auf ein Video, „Video reparieren“: legt eine Kopie daneben, in
+    der alles Lesbare steht und das Inhaltsverzeichnis stimmt (MP4, MOV, 3GP,
+    AVI, MKV, WEBM, TS, M2TS). Das Original bleibt, wie es ist.
+  • „Dateien sortieren“ erkennt Serien und legt sie unter Videos\Serien in einen
+    Ordner mit dem Namen der Serie. Abschaltbar.
   • „Dateien sortieren“ fragt zuerst, welche Arten mitkommen, von Bildern
     bis zu 3D-Druck & CAD, Laser, Plotter & CNC (auch Formate der
     Hersteller), Grafik & Design und BIOS & Firmware. Anfangs aus sind

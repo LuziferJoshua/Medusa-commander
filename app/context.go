@@ -153,7 +153,18 @@ func (a *app) context(i, px, py int) {
 		}
 		items = append(items, "", "Ton in der Voransicht: "+map[bool]string{false: "an (ausschalten)", true: "aus (einschalten)"}[off])
 	}
-	switch a.popup(px, py, items) {
+	if !e.dir && isVideo(path) {
+		if !media {
+			items = append(items, "")
+		}
+		items = append(items, fixItem)
+	}
+	n := a.popup(px, py, items)
+	if n >= 0 && n < len(items) && items[n] == fixItem {
+		a.fixVideos(p)
+		return
+	}
+	switch n {
 	case 0:
 		p.markAll(true)
 	case 1:

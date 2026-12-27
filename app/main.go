@@ -288,7 +288,7 @@ func Run(s tcl.Screen) {
 				a.cfg.save()
 			}
 			proto := r.task != nil && r.task.proto
-			if !proto || r.bad || r.task.j.cancelled.Load() { // sonst steht alles im Protokoll
+			if !proto || r.bad || r.task.j.cancelled.Load() || r.task.plan.empty.n > 0 { // sonst steht alles im Protokoll
 				a.showReport(r)
 			}
 			for _, f := range r.badNames {
