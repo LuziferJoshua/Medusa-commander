@@ -74,6 +74,9 @@ func (a *app) adbPull(src []source, target string) {
 		}
 		dst = a.abs(in)
 	}
+	if !a.phoneTo(dst) {
+		return
+	}
 	jobs := make([]adbJob, 0, len(src))
 	for _, x := range src {
 		rem := adbUnixPath(x.path)

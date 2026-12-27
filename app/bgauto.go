@@ -34,9 +34,12 @@ var (
 	bgFPS     atomic.Uint64
 )
 
-// BgReduced: Das Standbild kommt nur von der Volllast, die Würmer laufen gleich weiter.
+// BgReduced: Das Standbild kommt nur von der Volllast oder einer KI, die Würmer laufen gleich weiter.
 // Auf einem zu schwachen PC bleibt es dagegen dabei.
 func BgReduced() bool {
+	if bgAIName() != "" {
+		return atomic.LoadInt32(&bgQuality) < BgStill
+	}
 	auto := atomic.LoadInt32(&bgAuto)
 	return auto > atomic.LoadInt32(&bgQuality) && auto != atomic.LoadInt32(&bgWeak)
 }
@@ -147,6 +150,9 @@ func (a *app) bgText() string {
 		why := "PC ausgelastet"
 		if atomic.LoadInt32(&bgWeak) == atomic.LoadInt32(&bgAuto) {
 			why = "zu schwer für diesen PC"
+		}
+		if n := bgAIName(); n != "" {
+			why = n + " rechnet"
 		}
 		s += " (" + why + ": " + bgNames[BgQuality()] + ")"
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -244,7 +245,7 @@ func isPhonePath(p string) bool { return mtpIsPath(p) || adbIsPath(p) }
 
 // sortTarget: Vorschlag für das Ziel. Das andere Fenster, wenn es taugt.
 func sortTarget(src []source, other string) string {
-	if other != "" && other != computerPath && !isDevicePath(other) && !discView(other) && !isLocalAgg(other) {
+	if other != "" && other != computerPath && !isDevicePath(other) && (lxIs(other) || !discView(other)) && !isLocalAgg(other) {
 		ok := true
 		for _, s := range src {
 			ok = ok && !samePath(other, s.path) && !isInside(other, s.path)
@@ -254,7 +255,7 @@ func sortTarget(src []source, other string) string {
 		}
 	}
 	d := src[0].path
-	if st, err := os.Stat(lp(d)); err != nil || !st.IsDir() {
+	if st, err := rdStat(d); err != nil || !st.IsDir() {
 		d = filepath.Dir(d)
 	}
 	return filepath.Join(d, "Sortiert")
@@ -273,10 +274,7 @@ func (a *app) organizeFrom(src []source) {
 	case first == "" || first == computerPath:
 		a.message(title, "Bitte erst ein Laufwerk oder einen Ordner öffnen oder anklicken.")
 		return
-	case lxIs(first):
-		a.message(title, "Direkt von einer Linux-Partition geht das noch nicht.\nBitte die Dateien erst mit F5 herauskopieren und dort sortieren.")
-		return
-	case discView(first):
+	case discView(first) && !lxIs(first):
 		a.message(title, "Ein CD-/DVD-Image kann nur gelesen werden.\nDateien bitte erst mit F5 herauskopieren.")
 		return
 	case isLocalAgg(first):
@@ -376,7 +374,7 @@ func (a *app) organizeFrom(src []source) {
 			return
 		}
 		switch {
-		case isDevicePath(job.target) || discView(job.target) || isLocalAgg(job.target) || job.target == computerPath:
+		case isDevicePath(job.target) || discView(job.target) && !lxIs(job.target) || isLocalAgg(job.target) || job.target == computerPath:
 			a.message(title, "Das Ziel muss ein Ordner auf einem Laufwerk des PCs sein.")
 			continue
 		case job.move && slices.ContainsFunc(src, func(s source) bool { return winRoot(s.path) }):
@@ -385,6 +383,12 @@ func (a *app) organizeFrom(src []source) {
 			continue
 		case job.move && a.copying():
 			a.message(title, "Es läuft noch ein Kopiervorgang. Verschieben geht erst danach.")
+			continue
+		case lxIs(job.target) && a.readOnly(job.target):
+			continue
+		case job.move && lxIs(first) && a.readOnly(first):
+			a.message(title, "Dann wird nur kopiert, auf der Linux-Partition bleibt alles, wie es ist.")
+			job.move = false
 			continue
 		}
 		job.levels = sortWays[c.Way].presets[c.Preset].levels
@@ -524,7 +528,7 @@ func nearest(p string) string {
 
 func sameVolume(p *plan, target string) bool {
 	for _, f := range p.files {
-		if !strings.EqualFold(filepath.VolumeName(f.src), filepath.VolumeName(target)) {
+		if !sameVol(f.src, target) {
 			return false
 		}
 	}
@@ -546,14 +550,14 @@ func moveSorted(p *plan, src []source, stop func() bool, show func(string)) (don
 			last = time.Now()
 			show(fmt.Sprintf("%s von %s ...", thousands(int64(i)), thousands(int64(len(p.files)))))
 		}
-		e := os.MkdirAll(lp(filepath.Dir(f.dst)), 0o777)
+		e := fsMkdirAll(filepath.Dir(f.dst))
 		if e == nil {
-			if _, x := os.Lstat(lp(f.dst)); f.conflict && x == nil {
+			if _, x := rdLstat(f.dst); f.conflict && x == nil {
 				e = replaceFile(f.src, f.dst)
-			} else if !os.IsNotExist(x) {
+			} else if !errors.Is(x, fs.ErrNotExist) {
 				e = os.ErrExist
 			} else {
-				e = os.Rename(lp(f.src), lp(f.dst))
+				e = fsRename(f.src, f.dst)
 			}
 		}
 		if e != nil {
@@ -567,9 +571,12 @@ func moveSorted(p *plan, src []source, stop func() bool, show func(string)) (don
 		from[filepath.Dir(f.src)] = true
 	}
 	for d := range from {
-		for slices.ContainsFunc(src, func(s source) bool { return isInside(d, s.path) }) && os.Remove(lp(d)) == nil { // geht nur, wenn er leer ist
+		for slices.ContainsFunc(src, func(s source) bool { return isInside(d, s.path) }) && fsRemove(d) == nil { // geht nur, wenn er leer ist
 			d = filepath.Dir(d)
 		}
+	}
+	if e := lxSync(); err == nil { // erst jetzt steht es sicher auf der Linux-Partition
+		err = e
 	}
 	return done, left, err
 }
@@ -718,7 +725,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			c.top, c.sub = "", was
 			d, _ := place(c)
 			if old := filepath.Join(d, name); j.way == byKind && d != dir && !samePath(old, path) && !inSrc(old) {
-				if st, err := os.Lstat(lp(old)); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
+				if st, err := rdLstat(old); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
 					if h := sum(path); h != "" && h == sum(old) {
 						found.same++
 						p.skip(path, in.Size(), -1, stTwin)
@@ -742,11 +749,11 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 			var old fs.FileInfo // liegt schon am Ziel
 			if o, ok := j.taken[key]; ok {
 				there, size = o.src, o.size
-			} else if st, err := os.Lstat(lp(dst)); err == nil {
+			} else if st, err := rdLstat(dst); err == nil {
 				if st.Mode().IsRegular() {
 					size, old = st.Size(), st
 				}
-			} else if os.IsNotExist(err) {
+			} else if errors.Is(err, fs.ErrNotExist) {
 				put(path, dst, in, nil)
 				if small {
 					found.small++
@@ -790,9 +797,12 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 	}
 	for _, s := range j.src {
 		root := filepath.Clean(s.path)
-		wide := filepath.Dir(root) == root
-		base := lp(root)
-		err := filepath.WalkDir(base, func(fp string, d fs.DirEntry, err error) error {
+		wide := filepath.Dir(root) == root || lxIsRoot(root)
+		base := root // so nennt rdWalk die Wurzel
+		if !lxIs(root) {
+			base = lp(root)
+		}
+		err := rdWalk(root, func(fp string, d fs.DirEntry, err error) error {
 			if stop() {
 				return errCancelled
 			}
@@ -877,7 +887,7 @@ func parsePattern(s string) []string {
 }
 
 func readTags(path string) tag.Metadata {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return nil
 	}

@@ -256,6 +256,7 @@ type config struct {
 	BgQuality    int                  // 3D-Hintergrund: BgFull, BgLow oder BgStill
 	BgWeak       int                  // leichteste nötige Stufe für diesen PC (schwacher Rechner), 0 = alle gehen
 	NoBgAuto     bool                 // Hintergrund bei voll ausgelastetem PC nicht verringern
+	NoBgAI       bool                 // Hintergrund nicht anhalten, wenn eine KI rechnet
 	UsbTip       map[string]bool      // Handys, bei denen Dateiübertragung als USB-Standard eingestellt ist
 	UsbLoss      int                  // USB-Reset beim Handy-Kopieren ab so viel % Tempoverlust (25/50/75, 0 = 75)
 	MtpMode      int                  // USB-Reset: 0 nach Prozent, 1 nach Geschwindigkeit, 2 aus

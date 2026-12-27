@@ -208,15 +208,21 @@ func lxSync() error {
 	lx.mu.Lock()
 	l := slices.Clone(lx.parts)
 	lx.mu.Unlock()
-	lxLost.Lock()
+	var bad []error
+	for _, p := range l {
+		if p.fs != nil && p.allowed() && !p.fs.failed() { // was früher scheiterte, steht in lxLost
+			if err := p.fs.Sync(); err != nil {
+				bad = append(bad, fmt.Errorf("„%s“: %w", p.name, err))
+			}
+		}
+	}
+	lxLost.Lock() // auch, was Sync eben selbst dort eingetragen hat
 	errs := lxLost.errs
 	lxLost.errs = nil
 	lxLost.Unlock()
-	for _, p := range l {
-		if p.fs != nil && p.allowed() {
-			if err := p.fs.Sync(); err != nil && len(errs) == 0 {
-				errs = append(errs, fmt.Errorf("„%s“: %w", p.name, err))
-			}
+	for _, b := range bad {
+		if !slices.ContainsFunc(errs, func(e error) bool { return errors.Is(e, errors.Unwrap(b)) }) {
+			errs = append(errs, b)
 		}
 	}
 	return errors.Join(errs...)

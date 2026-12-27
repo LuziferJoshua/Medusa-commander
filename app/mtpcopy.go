@@ -40,6 +40,9 @@ func (a *app) mtpPull(src []source, target string) {
 			return
 		}
 	}
+	if !a.phoneTo(dst) {
+		return
+	}
 	whole, gone := false, false
 	a.busy("Sichern vom Gerät (MTP)", func(stop func() bool, show func(string)) error {
 		// Ist es nicht da, trotzdem starten, wenn klar ist, was kopiert werden soll:

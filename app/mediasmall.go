@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"image"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -52,7 +51,7 @@ func maybeSmall(kind, ext string, size int64) bool {
 func isSmall(kind, path string) bool {
 	switch kind {
 	case "Bilder":
-		f, err := os.Open(lp(path))
+		f, err := rdOpen(path)
 		if err != nil {
 			return false
 		}
@@ -71,7 +70,7 @@ func isSmall(kind, path string) bool {
 
 // mp4Info: Länge in Sekunden und Bildgröße, 0 = steht nicht drin.
 func mp4Info(path string) (secs float64, w, h int) {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return
 	}
@@ -131,7 +130,7 @@ func mp4Info(path string) (secs float64, w, h int) {
 
 // audioSecs: Länge in Sekunden, 0 = unbekannt.
 func audioSecs(path string) float64 {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return 0
 	}

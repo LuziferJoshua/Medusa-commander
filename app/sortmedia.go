@@ -277,7 +277,7 @@ func exifDate(path string) (t time.Time) {
 
 // exifPart: die Angaben zur Aufnahme in einem JPEG, nil = keine.
 func exifPart(path string) []byte {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return nil
 	}
@@ -339,7 +339,7 @@ func tiffDate(b []byte) (t time.Time) {
 
 // mp4Date: Aufnahmezeit aus dem Kopf eines MP4-Films.
 func mp4Date(path string) (t time.Time) {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return t
 	}

@@ -416,13 +416,13 @@ func (s dupeGroups) report() string {
 type dupeGroups [][]dupFile
 
 func hashFile(path string) (string, error) {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.CopyBuffer(h, struct{ io.Reader }{f}, make([]byte, 1<<20)); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil

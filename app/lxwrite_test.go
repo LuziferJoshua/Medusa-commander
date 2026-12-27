@@ -2,13 +2,16 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -198,10 +201,182 @@ func TestLinuxWrite(t *testing.T) {
 			q.fs.w.mu.Unlock()
 			if err := lxSync(); err == nil {
 				t.Error("verlorene Änderung nicht gemeldet")
+			} else if n := strings.Count(err.Error(), "„"); n != 1 {
+				t.Errorf("%d-mal gemeldet: %v", n, err)
+			}
+			if err := lxSync(); err != nil {
+				t.Error("noch einmal gemeldet:", err)
 			}
 			if err := fsck(img); err != nil {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// TestLinuxSort: Medien von einer Linux-Platte in eine Ablage einsortieren, die vom
+// Handy stammt, und umgekehrt. Es muss dasselbe herauskommen wie vom Laufwerk des PCs.
+func TestLinuxSort(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	never, quiet := func() bool { return false }, func(string) {}
+	at := time.Date(2023, 9, 1, 8, 0, 0, 0, time.Local)
+	files := map[string][]byte{
+		"DCIM/Camera/IMG_20210704_120000.jpg":                    bytes.Repeat([]byte("foto"), 50_000),
+		"DCIM/Camera/ohne-namen.jpg":                             append(exifJpg("2019:12:24 18:00:00"), make([]byte, 400_000)...),
+		"DCIM/Camera/film.mp4":                                   mp4At(time.Date(2020, 5, 15, 12, 0, 0, 0, time.UTC)),
+		"WhatsApp/Media/WhatsApp Images/IMG-20220115-WA0007.jpg": bytes.Repeat([]byte("wa"), 200_000),
+		"Music/lied.mp3":                                         bytes.Repeat([]byte("la"), 3<<20),
+		"Download/Rechnung 2018-11-02.pdf":                       []byte("pdf"),
+	}
+	put := func(dir string) {
+		for n, b := range files {
+			p := filepath.Join(dir, filepath.FromSlash(n))
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.WriteFile(p, b, 0o644)
+			os.Chtimes(p, at, at)
+		}
+	}
+	home := t.TempDir()
+	put(filepath.Join(home, "Speicher"))
+	img := extImage(t, 300, "-t ext4")
+	root := lxTestDisk(t, img)
+	lxOf(root).allow(true)
+	defer lxOf(root).allow(false)
+	if j := lxCopy(t, []source{{path: filepath.Join(home, "Speicher")}}, root, policySkip, options{Workers: 2}); len(j.errs) > 0 {
+		t.Fatal(j.errs)
+	}
+	lxSrc := filepath.Join(root, "Speicher")
+	job := func(src, dst string) *sortJob { // so steht es ab Werk im Fenster
+		return &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[0].levels, cat: catIn, small: true}
+	}
+	look := func(j *sortJob) (*plan, sortFound) {
+		t.Helper()
+		p, f, err := j.plan(never, quiet)
+		if err != nil || len(f.problems) > 0 {
+			t.Fatal(err, f.problems)
+		}
+		return p, f
+	}
+	run := func(p *plan, move bool) {
+		t.Helper()
+		j := newJob(p, options{Workers: 3, Move: move, Verify: true})
+		go j.run()
+		<-j.finished
+		if len(j.errs) > 0 || int(j.filesOK.Load()) != len(p.files) {
+			t.Fatal(j.filesOK.Load(), len(p.files), j.errs)
+		}
+	}
+
+	// Alles kam schon vom Handy: Von der Linux-Platte kommt nichts doppelt dazu.
+	phone := t.TempDir()
+	s := newSorter(phone, "A")
+	defer s.close()
+	s.cat = true
+	s.load()
+	put(filepath.Join(s.stage, "IS"))
+	want := map[string]int64{}
+	for n, b := range files {
+		want[filepath.Join(s.stage, "IS", filepath.FromSlash(n))] = int64(len(b))
+	}
+	if err := s.run(want, nil, true, never, quiet); err != nil {
+		t.Fatal(err)
+	}
+	before := len(sortTree(t, phone))
+	if p, f := look(job(lxSrc, phone)); len(p.files) != 0 || f.same != len(files) {
+		for _, x := range p.files {
+			t.Error("käme noch einmal:", x.dst)
+		}
+		t.Fatalf("%+v\n%.300q", f, sortTree(t, phone))
+	}
+	// Neues kommt in dieselben Ordner, gleicher Name mit anderem Inhalt wird nummeriert.
+	if err := fsMkdirAll(filepath.Join(root, "Neu")); err != nil {
+		t.Fatal(err)
+	}
+	more := t.TempDir()
+	sortPut(t, more+"/Neu/DCIM/Camera/IMG_20210704_120000.jpg", strings.Repeat("ganz anderes Bild", 30_000))
+	sortPut(t, more+"/Neu/DCIM/Camera/IMG_20240101_120000.jpg", strings.Repeat("neues Bild", 50_000))
+	if j := lxCopy(t, []source{{path: more + "/Neu"}}, root, policySkip, options{Workers: 1}); len(j.errs) > 0 {
+		t.Fatal(j.errs)
+	}
+	p, _ := look(job(filepath.Join(root, "Neu"), phone))
+	if run(p, false); len(sortTree(t, phone)) != before+2 || !exists(filepath.Join(phone, "Bilder", "Kamera-Bilder", "2024", "IMG_20240101_120000.jpg")) ||
+		!exists(filepath.Join(phone, "Bilder", "Kamera-Bilder", "2021", "IMG_20210704_120000 (2).jpg")) {
+		t.Fatalf("%.200q", sortTree(t, phone))
+	}
+
+	// Vom PC und von Linux aus entsteht dasselbe, auch mit Linux als Ziel.
+	pc := t.TempDir()
+	p, _ = look(job(filepath.Join(home, "Speicher"), pc))
+	run(p, false)
+	p, _ = look(job(filepath.Join(home, "Speicher"), filepath.Join(root, "Vom PC")))
+	run(p, false)
+	sameTree(t, pc, filepath.Join(root, "Vom PC"))
+
+	// Auf der Linux-Partition umräumen, danach ist nichts mehr zu tun.
+	j := job(lxSrc, filepath.Join(root, "Sortiert"))
+	if p, _ = look(j); !sameVolume(p, j.target) {
+		t.Fatal("nicht dieselbe Partition")
+	}
+	if done, left, err := moveSorted(p, j.src, never, quiet); done != len(files) || len(left) > 0 || err != nil {
+		t.Fatal(done, left, err)
+	}
+	sameTree(t, pc, filepath.Join(root, "Sortiert"))
+	if l, err := rdDir(lxSrc); err != nil || len(l) > 0 {
+		t.Error("leere Ordner bleiben", l, err)
+	}
+	if p, f := look(job(j.target, j.target)); len(p.files) != 0 || f.placed != len(files) {
+		t.Errorf("%+v", f)
+	}
+	// Auf den PC verschieben
+	out := t.TempDir()
+	p, _ = look(job(j.target, out))
+	run(p, true)
+	sameTree(t, pc, out)
+	if err := fsck(img); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestLinuxPeek: Der kleine Puffer liefert an jeder Stelle dasselbe wie eine normale Datei.
+func TestLinuxPeek(t *testing.T) {
+	img := extImage(t, 60, "-t ext4")
+	root := lxTestDisk(t, img)
+	lxOf(root).allow(true)
+	defer lxOf(root).allow(false)
+	r := rand.New(rand.NewPCG(1, 2))
+	for _, n := range []int{0, 1, lxPeekStep - 1, lxPeekStep, 3*lxPeekStep + 77} {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte(r.Uint32())
+		}
+		f, err := lxCreate(filepath.Join(root, "x"), int64(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(f.write(b), f.finish(int64(n), time.Now(), time.Time{})); err != nil {
+			t.Fatal(err)
+		}
+		f.close()
+		g, err := rdOpen(filepath.Join(root, "x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := iotest.TestReader(g, b); err != nil {
+			t.Fatal(n, err)
+		}
+		for range 500 {
+			off, k := r.IntN(n+10), r.IntN(2*lxPeekStep)
+			x, y := make([]byte, k), make([]byte, k)
+			i, e1 := g.ReadAt(x, int64(off))
+			j, e2 := bytes.NewReader(b).ReadAt(y, int64(off))
+			if i != j || !bytes.Equal(x[:i], y[:j]) || k > 0 && (e1 == nil) != (e2 == nil) {
+				t.Fatal(n, off, k, i, j, e1, e2)
+			}
+		}
+		if st, _ := g.Stat(); st.Size() != int64(n) {
+			t.Error(st.Size())
+		}
 	}
 }

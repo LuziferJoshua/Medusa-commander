@@ -54,6 +54,9 @@ SPEZIALFUNKTIONEN
   • Linux-Partitionen (ext2, ext3, ext4) auf angeschlossenen Platten
     öffnen und Dateien herauskopieren. Fragt Windows „formatieren?“:
     immer Abbrechen!
+  • Medien von einer Linux-Partition einsortieren, auch in eine Ablage, die
+    vom Handy stammt: links die Linux-Platte, rechts den Zielordner öffnen,
+    Rechtsklick auf den Ordner, „Dateien sortieren“.
   • NEU, noch Versuch: auf Linux-Partitionen auch schreiben (F5 kopieren,
     F6 umbenennen/verschieben, F7 Ordner, F8 löschen). Ab Werk aus:
     Medusa fragt beim ersten Mal, die Freigabe gilt bis zum Beenden.
@@ -155,5 +158,8 @@ SYSTEMANFORDERUNGEN
   Speicherplatz  100 MB                      100 MB
   Auf schwachen PCs den Hintergrund auf „Standbild“ stellen (Medusa-Menü,
   F2). Dann ruht die Grafikkarte.
+  Lädt ein KI-Programm (Ollama, LM Studio, llama.cpp, KoboldCpp ...) ein
+  Sprachmodell, geht der Hintergrund von selbst auf Standbild und läuft
+  danach weiter. Abschalten: Kopier-Einstellungen, „Hintergrund bei KI“.
 
   ✦ LUCIFER JOSHUA · I AM! ✦

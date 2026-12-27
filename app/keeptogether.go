@@ -48,12 +48,16 @@ func keepDir(path string) string {
 			return ""
 		}
 	}
-	f, err := os.Open(lp(path))
-	if err != nil {
-		return ""
+	var names []string
+	if lxIs(path) {
+		l, _ := rdDir(path)
+		for _, e := range l {
+			names = append(names, e.Name())
+		}
+	} else if f, err := os.Open(lp(path)); err == nil {
+		names, _ = f.Readdirnames(-1)
+		f.Close()
 	}
-	names, _ := f.Readdirnames(-1)
-	f.Close()
 	exe, dll := false, false
 	for _, n := range names {
 		n = strings.ToLower(n)

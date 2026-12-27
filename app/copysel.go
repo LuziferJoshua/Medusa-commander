@@ -73,11 +73,23 @@ func (a *app) copyMediaAsk(path, target string) bool {
 
 func (a *app) copySelTarget(label, target string) (string, bool) {
 	dst := a.abs(target)
-	if a.cfg.AutoCopy {
-		return dst, true
+	if !a.cfg.AutoCopy {
+		in, ok := a.input(copySelTitle, label, dst)
+		if !ok {
+			return "", false
+		}
+		dst = a.abs(in)
 	}
-	in, ok := a.input(copySelTitle, label, dst)
-	return a.abs(in), ok
+	return dst, a.phoneTo(dst)
+}
+
+// phoneTo: Vom Handy schreiben Windows oder adb selbst, und beide kennen Linux nicht.
+func (a *app) phoneTo(dst string) bool {
+	if lxIs(dst) {
+		a.message("Linux-Partition", "Direkt vom Handy geht das noch nicht.\nBitte erst auf den PC kopieren und von dort mit F5 auf die Linux-Partition.")
+		return false
+	}
+	return true
 }
 
 // mtpItemJob kopiert den Eintrag path nach local (Zielpfad einschließlich Name).

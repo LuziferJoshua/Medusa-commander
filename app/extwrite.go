@@ -1539,6 +1539,12 @@ func (e *extFS) fail(err error) error {
 	return err
 }
 
+func (e *extFS) failed() bool {
+	e.w.mu.Lock()
+	defer e.w.mu.Unlock()
+	return e.w.broken != nil
+}
+
 func (e *extFS) shut() {
 	if e.w.dev != nil {
 		e.w.dev.Close()

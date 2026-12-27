@@ -121,8 +121,14 @@ var (
 	bgNames   = [bgCount]string{"volle Animation", "wenig Details", "Standbild"}
 )
 
-// BgQuality: die eingestellte Stufe, bei voll ausgelastetem PC weniger (bgauto.go).
-func BgQuality() int { return int(max(atomic.LoadInt32(&bgQuality), atomic.LoadInt32(&bgAuto))) }
+// BgQuality: die eingestellte Stufe, bei voll ausgelastetem PC weniger (bgauto.go),
+// Standbild, solange eine KI rechnet (bgai.go).
+func BgQuality() int {
+	if bgAIName() != "" {
+		return BgStill
+	}
+	return int(max(atomic.LoadInt32(&bgQuality), atomic.LoadInt32(&bgAuto)))
+}
 
 // StillImagePath ist die gespeicherte Aufnahme für das Standbild. Damit läuft
 // das 3D nach einem Neustart im Standbild gar nicht erst an.
@@ -137,6 +143,7 @@ func (a *app) setBg(q int) {
 		atomic.StoreInt32(&bgAuto, 0) // sofort sichtbar, auch unter Volllast
 		atomic.StoreInt32(&bgWeak, 0) // neuer Versuch
 		bgFresh.Store(true)
+		bgHand.Store(bgAI.Load() != nil)
 		a.cfg.BgQuality, a.cfg.BgWeak = q, 0
 		a.cfg.save()
 	}
@@ -156,6 +163,7 @@ func Run(s tcl.Screen) {
 	adbShowMtp.Store(a.cfg.AdbMtp)
 	a.setBg(a.cfg.BgQuality)
 	bgAutoOff.Store(a.cfg.NoBgAuto)
+	bgAIOff.Store(a.cfg.NoBgAI)
 	if a.cfg.BgWeak = min(max(a.cfg.BgWeak, 0), BgStill); !a.cfg.NoBgAuto {
 		atomic.StoreInt32(&bgAuto, int32(a.cfg.BgWeak))
 		atomic.StoreInt32(&bgWeak, int32(a.cfg.BgWeak))
@@ -171,6 +179,7 @@ func Run(s tcl.Screen) {
 	go a.watchMtpDriver()
 	go watchAdbPrio()
 	go a.watchBgLoad()
+	go watchBgAI()
 	for n := range a.cfg.UsbTip {
 		mtpNames = append(mtpNames, n)
 	}

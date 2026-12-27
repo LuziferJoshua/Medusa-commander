@@ -500,6 +500,97 @@ func (f *lxFile) readFull(b []byte) (int, error) {
 	return n, err
 }
 
+func (f *lxFile) Stat() (fs.FileInfo, error) { return lxInfo{"", f.in}, nil }
+
+// rdFile ist eine Datei zum Hineinsehen, egal wo sie liegt.
+type rdFile interface {
+	io.ReadSeekCloser
+	io.ReaderAt
+	Stat() (fs.FileInfo, error)
+}
+
+func rdOpen(path string) (rdFile, error) {
+	if !lxIs(path) {
+		return os.Open(lp(path)) // bei einem Fehler sehen die Aufrufer nur auf err
+	}
+	f, err := lxOpen(path)
+	if err != nil {
+		return nil, err
+	}
+	return &lxPeek{lxFile: f, size: f.in.size}, nil
+}
+
+// lxPeek hält ein Stück der Datei im Speicher: Wer Kopfdaten liest, holt sie in
+// winzigen Häppchen, und die Platte wird hier ohne den Puffer von Windows gelesen.
+type lxPeek struct {
+	*lxFile
+	size, at int64 // at: hier beginnt buf
+	buf      []byte
+}
+
+const lxPeekStep = 64 << 10
+
+func (f *lxPeek) ReadAt(p []byte, off int64) (n int, err error) {
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
+	for n < len(p) {
+		at := off + int64(n)
+		if at >= f.size {
+			return n, io.EOF
+		}
+		if at < f.at || at >= f.at+int64(len(f.buf)) {
+			if len(p)-n >= lxPeekStep {
+				k, err := f.lxFile.ReadAt(p[n:], at)
+				if n += k; err == nil && k == 0 {
+					err = io.ErrUnexpectedEOF
+				}
+				if err != nil {
+					return n, err
+				}
+				continue
+			}
+			from := at / lxPeekStep * lxPeekStep
+			b := f.buf[:cap(f.buf)]
+			if len(b) == 0 {
+				b = make([]byte, lxPeekStep)
+			}
+			f.buf = nil
+			k, err := f.lxFile.ReadAt(b, from)
+			if f.at, f.buf = from, b[:k]; at >= from+int64(k) {
+				if err == nil {
+					err = io.ErrUnexpectedEOF
+				}
+				return n, err
+			}
+		}
+		n += copy(p[n:], f.buf[at-f.at:])
+	}
+	return n, nil
+}
+
+func (f *lxPeek) Read(p []byte) (int, error) {
+	n, err := f.ReadAt(p, f.pos)
+	if f.pos += int64(n); n > 0 && err == io.EOF {
+		err = nil
+	}
+	return n, err
+}
+
+func (f *lxPeek) Seek(off int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		off += f.pos
+	case io.SeekEnd:
+		off += f.size
+	}
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
+	f.pos = off
+	return off, nil
+}
+
 // lxAligned liest beliebige Stellen von einem Gerät, das nur ganze Sektoren hergibt.
 type lxAligned struct {
 	r  io.ReaderAt

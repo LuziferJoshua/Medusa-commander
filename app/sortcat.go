@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -127,7 +126,7 @@ var screenShort = []int{540, 720, 750, 828, 1080, 1125, 1170, 1179, 1206, 1242, 
 
 // isShot: Hochformat in Bildschirmgröße und keine Angabe zur Kamera.
 func isShot(path string) bool {
-	f, err := os.Open(lp(path))
+	f, err := rdOpen(path)
 	if err != nil {
 		return false
 	}
