@@ -133,6 +133,11 @@ func TestLostReal(t *testing.T) {
 	}
 	log, _ := os.ReadFile(filepath.Join(dir, "q.log"))
 	img := func(c string) []byte { b, _ := os.ReadFile(filepath.Join(dir, "img", c)); return b }
+	// Die Zweitschrift im Streifen täuscht einen Anfang weiter vorn vor.
+	far := func(c string) []byte { return append(make([]byte, 64<<20), append(img(c), make([]byte, 90<<20)...)...) }
+	if l := lostTry(t, far("c"), far("d")); len(l) != 1 || l[0].fs == nil || l[0].name != "null10" {
+		t.Error("nur ein Verbund erwartet:", len(l), l)
+	}
 	for _, c := range []struct{ a, b, names string }{{"ic", "jd", "spiegel10 null10"}, {"e", "f", "null12"}, {"k", "l", "spiegel09"}, {"m", "n", "lvmraid"}, {"o", "p", "lvlin lvstreif"}} {
 		for _, format := range []bool{false, true} {
 			if format && (c.a == "e" || c.a == "o") {

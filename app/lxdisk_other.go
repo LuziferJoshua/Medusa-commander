@@ -15,9 +15,6 @@ func lxList() (out []lxDisk) {
 			st, _ := f.Stat()
 			d := lxDisk{number: i + 1, sig: fmt.Sprint(n, st.Size()), size: st.Size(), sector: 512, dev: lxAligned{f, 512},
 				rw: func() (extDev, error) { return os.OpenFile(n, os.O_RDWR, 0) }}
-			if lx.sigs[d.number] == d.sig {
-				f.Close() // schon bekannt
-			}
 			out = append(out, d)
 		}
 	}

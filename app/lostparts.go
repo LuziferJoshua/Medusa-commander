@@ -29,6 +29,7 @@ type lostHit struct {
 	tail        int64 // Verbund im alten Format: hier stehen die Angaben, der Anfang ist unbekannt
 	guess       int64 // vermuteter Anfang dazu, -1 = keiner
 	alt         int64 // ext: Größe des Ganzen
+	seen        int64 // hier stand die Kennung
 }
 
 type lostScan struct {
@@ -36,6 +37,8 @@ type lostScan struct {
 	hits []lostHit
 	at   atomic.Int64 // schon gelesen
 	bad  atomic.Int64
+	good atomic.Bool // wenigstens etwas gelesen
+	gone atomic.Bool // Platte antwortet nicht mehr oder ist gesperrt
 	done [][2]int64
 }
 
@@ -130,7 +133,7 @@ func (s *lostScan) look(pos int64, sector []byte) {
 		if !ok {
 			return
 		}
-		h := lostHit{start: pos - 1024, size: total, alt: total, rank: 2}
+		h := lostHit{start: pos - 1024, size: total, alt: total, rank: 2, seen: pos}
 		second := extSecond(b, bs)
 		if group == 1 {
 			h.start, h.rank = pos-second, 3
@@ -170,7 +173,11 @@ func (s *lostScan) read(from, to int64, stop func() bool) bool {
 		}
 		n := min(int64(len(buf)), s.d.size-at)
 		got, err := s.d.dev.ReadAt(buf[:n], at)
-		if err != nil && isGone(err) {
+		if got > 0 {
+			s.good.Store(true)
+		}
+		if err != nil && (isGone(err) || !s.good.Load()) {
+			s.gone.Store(true)
 			return false
 		}
 		if int64(got) < n { // um die kaputte Stelle herum weiter
@@ -229,7 +236,12 @@ func lostSort(all []*lostScan) map[*lostScan][]lxSlice {
 		slices.SortStableFunc(l, func(a, b lostHit) int { return cmp.Or(a.rank-b.rank, cmp.Compare(b.size, a.size)) })
 		var keep []lostHit
 		for _, h := range l {
-			if !slices.ContainsFunc(keep, func(k lostHit) bool { return h.start >= k.start && h.start < k.start+k.size }) {
+			// Liegt eine Zweitschrift in einem Verbund, gehört sie zu ihm. Der daraus errechnete
+			// Anfang stimmt dann nicht, denn die andere Hälfte steht auf der anderen Platte.
+			if !slices.ContainsFunc(keep, func(k lostHit) bool {
+				in := func(x int64) bool { return x >= k.start && x < k.start+k.size }
+				return in(h.start) || h.rank == 3 && in(h.seen)
+			}) {
 				keep = append(keep, h)
 			}
 		}
@@ -485,6 +497,11 @@ func (a *app) lostShow(title string, all []*lostScan, cut bool) {
 	early := ""
 	if cut {
 		early = "\n\nDie Suche war noch nicht zu Ende. Beim nächsten Mal weiter laufen lassen, dann findet Medusa vielleicht mehr."
+	}
+	for _, s := range all {
+		if s.gone.Load() {
+			early += fmt.Sprintf("\n\nPlatte %d ließ sich nicht zu Ende lesen. Bitte Medusa als Administrator starten und das Kabel prüfen.", s.d.number)
+		}
 	}
 	if n == 0 {
 		a.message(title, "Keine Bereiche von einem NAS oder von Linux gefunden."+early)

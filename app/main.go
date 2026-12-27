@@ -18,7 +18,7 @@ import (
 	"medusa2/tcl"
 )
 
-const version = "1.0"
+const version = "2.0"
 const credit = "powered by Lucifer Joshua — I Am!"
 
 type app struct {
