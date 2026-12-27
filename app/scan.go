@@ -34,6 +34,7 @@ type plan struct {
 	dirs      []dirItem
 	bytes     int64
 	identical int
+	sameBytes int64 // ihre Größe
 	conflicts int
 	problems  []string // Hinweise und Fehler beim Einlesen
 }
@@ -87,6 +88,7 @@ type scanner struct {
 	p         plan
 	found     atomic.Int64
 	foundSize atomic.Int64
+	todo      atomic.Int64 // davon neu oder geändert, in Byte
 	cancel    atomic.Bool
 	mech      bool // Quelle oder Ziel ist eine mechanische Platte: Zielordner im Ganzen lesen
 	lists     int  // so viele Zielordner wurden dafür gelesen
@@ -193,11 +195,13 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 			s.saved++
 			s.p.files = append(s.p.files, it)
 			s.p.bytes += it.size
+			s.todo.Add(it.size)
 			return nil
 		}
 		if up.same(&it) {
 			s.saved++
 			s.p.identical++
+			s.p.sameBytes += it.size
 			return nil
 		}
 	}
@@ -213,6 +217,7 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 		diff := it.mtime.Sub(have.ModTime())
 		if have.Mode().IsRegular() && have.Size() == it.size && diff.Abs() <= 2*time.Second {
 			s.p.identical++
+			s.p.sameBytes += it.size
 			return nil
 		}
 		it.conflict = true
@@ -222,6 +227,7 @@ func (s *scanner) walk(src, dst string, info fs.FileInfo, driveRoot bool, dir in
 	}
 	s.p.files = append(s.p.files, it)
 	s.p.bytes += it.size
+	s.todo.Add(it.size)
 	return nil
 }
 

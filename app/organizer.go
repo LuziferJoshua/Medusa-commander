@@ -22,6 +22,8 @@ type sortCtx struct {
 	meta  tag.Metadata // nil, wenn keine/keine lesbaren Tags
 	base  string
 	kind  string // Bilder, Videos ...
+	sub   string // Kategorie darin: WhatsApp-Bilder, Kleine Bilder ..., "" = keine
+	top   string // Messenger mit eigenem Ordner: WhatsApp ..., "" = keiner
 }
 
 // dateTokens brauchen ein Datum.
@@ -155,7 +157,7 @@ var sameText = []string{"nummerieren, daneben stellen", "vorhandene behalten, nu
 func sameField(v *int) field {
 	return field{"Gleicher Name am Ziel", func() string { return sameText[clamp(*v, 0, len(sameText)-1)] },
 		func(d int) { *v = (clamp(*v, 0, len(sameText)-1) + d + len(sameText)) % len(sameText) },
-		"Gilt, wenn am Ziel schon eine Datei mit diesem Namen, aber anderem Inhalt liegt. Gleicher Inhalt kommt nie doppelt. Heißen zwei neue Dateien gleich, wird immer nummeriert, damit keine verloren geht."}
+		"Gilt, wenn am Ziel schon eine Datei mit diesem Namen, aber anderem Inhalt liegt. Gleicher Inhalt kommt nie doppelt. Heißen zwei neue Dateien gleich, wird immer nummeriert, damit keine verloren geht.\n⚠ Bei überschreiben und neuere Version bleibt ist die alte Fassung am Ziel endgültig weg."}
 }
 
 // newerThan: Sekundengenau, manche Laufwerke runden auf 2 s.
@@ -167,9 +169,22 @@ type sortChoice struct {
 	Way, Preset, Music int // Music: 0 = wie alles andere, sonst musicPresets[Music-1]
 	Other              bool
 	Custom             string
+	Cat                int  // catIn ...
+	NoSmall            bool // keine eigenen Ordner für Kleines
+	Whole              bool // auch Programm-, Projekt- und DVD-Ordner sortieren
 }
 
+// Nach Herkunft trennen.
+const (
+	catIn   = iota // Bilder/WhatsApp-Bilder
+	catOwn         // WhatsApp/Bilder, alles andere wie catIn
+	catNone        // Bilder
+)
+
+var catText = []string{"ja, in jeder Art", "ja, WhatsApp & Co. ganz extra", "nein"}
+
 func (c *sortChoice) check() {
+	c.Cat = clamp(c.Cat, 0, catNone)
 	c.Way = clamp(c.Way, 0, len(sortWays)-1)
 	c.Preset = clamp(c.Preset, 0, len(sortWays[c.Way].presets)-1)
 	c.Music = clamp(c.Music, 0, len(musicPresets))
@@ -183,6 +198,9 @@ type sortJob struct {
 	levels []string
 	exts   map[string]bool // leer = alle
 	other  bool            // auch unbekannte Dateiarten
+	cat    int             // nach Herkunft: Kamera, WhatsApp, Download ... (catIn ...)
+	small  bool            // Kleines in eigene Ordner
+	whole  bool            // auch Programm-, Projekt- und DVD-Ordner
 	move   bool
 	same   int                 // sameNumber ...
 	music  []string            // eigene Ebenen für Musik mit Tags (nur byKind)
@@ -194,10 +212,14 @@ type sortFound struct {
 	placed   int // liegen schon richtig
 	same     int // gleicher Inhalt ist am Ziel schon da
 	numbered int // gleicher Name, anderer Inhalt
-	kept     int // gleicher Name, die vorhandene bleibt
+	stay     int // gleicher Name, die vorhandene bleibt
 	over     int // überschreibt die vorhandene
 	undated  int
 	other    int // unbekannte Art, bleibt liegen
+	system   int // Systemdateien
+	small    int
+	kept     int // Programm-, Projekt- und DVD-Ordner
+	keptName []string
 	problems []string
 }
 
@@ -308,19 +330,33 @@ func (a *app) organizeFrom(src []source) {
 			"Nur bei „Art und Aufnahmedatum“: Musik mit Tags bekommt im Ordner „Audio“ eine eigene Ordnung, zum Beispiel nach Genre. Alles andere geht weiter nach Datum."},
 		{"Dateityp", func() string { return mediaKinds[kind].name }, func(d int) { kind = (kind + d + len(mediaKinds)) % len(mediaKinds) },
 			"Nur Dateien dieses Typs einsortieren. Bei Musik-Tags sind es immer Audiodateien."},
+		{"Nach Herkunft trennen", func() string { return catText[c.Cat] }, func(d int) { c.Cat = (c.Cat + d + len(catText)) % len(catText) },
+			"In jeder Art: Im Ordner Bilder entstehen Kamera-Bilder, WhatsApp-Bilder, Download-Bilder, KI-Bilder, Screenshots und Sonstige Bilder. Ebenso bei Videos, Audio, Dokumenten, PDFs und Archiven.\nWhatsApp & Co. ganz extra: Es entsteht ein Ordner WhatsApp, darin Bilder, Videos, Sprachnachrichten, Dokumente und Chat-Sicherungen. Ebenso für Telegram, Signal, Facebook, Instagram, TikTok und Snapchat. Medusa erkennt sie am Ordner- und Dateinamen. Gilt für „Art und Aufnahmedatum“."},
+		{"Kleine Dateien", func() string {
+			if c.NoSmall {
+				return "wie alle anderen"
+			}
+			return "in eigene Ordner"
+		}, func(int) { c.NoSmall = !c.NoSmall }, "Bilder und Videos unter 320 x 240 Punkten und Audio unter einer Minute kommen nach Kleine Bilder, Kleine Videos und Kleine Audios. So bleiben Symbole, Vorschaubilder und Signaltöne unter sich. Gilt für „Art und Aufnahmedatum“."},
+		{"Programm- und Projektordner", func() string {
+			if c.Whole {
+				return "auch sortieren"
+			}
+			return "ganz lassen"
+		}, func(int) { c.Whole = !c.Whole }, "Ordner, die zusammengehören: installierte Programme und Spiele, Programmier-Projekte, DVD- und Blu-ray-Ordner. Windows-Ordner und Systemdateien bleiben immer liegen.\n⚠ Mit „auch sortieren“ und „verschieben“ laufen diese Programme danach nicht mehr."},
 		{"Unbekannte Dateien", func() string {
 			if c.Other {
 				return "in den Ordner „" + sortOther + "“"
 			}
 			return "liegen lassen"
-		}, func(int) { c.Other = !c.Other }, "Dateiarten, die Medusa nicht zuordnen kann, etwa Programme und ihre Bestandteile. Gilt für „Art und Aufnahmedatum“."},
+		}, func(int) { c.Other = !c.Other }, "Dateiarten, die Medusa nicht zuordnen kann, etwa Spielstände oder einzelne Programme. Gilt für „Art und Aufnahmedatum“."},
 		sameField(&job.same),
 		{"Aktion", func() string {
 			if job.move {
 				return "verschieben"
 			}
 			return "kopieren (Original bleibt)"
-		}, func(int) { job.move = !job.move }, "Kopieren legt eine geordnete Kopie an. Verschieben räumt die Originale um. Auf demselben Laufwerk geht das schnell, weil nichts kopiert wird. Ordner mit Programmen oder Projekten bitte nicht verschieben."},
+		}, func(int) { job.move = !job.move }, "Kopieren legt eine geordnete Kopie an. Verschieben räumt die Originale um. Auf demselben Laufwerk geht das schnell, weil nichts kopiert wird.\n⚠ Nach dem Verschieben sind die Dateien am alten Platz weg, und Medusa kann die alte Ordnung nicht wiederherstellen."},
 	}
 	what := "\"" + tail(first, 34) + "\""
 	if len(src) > 1 {
@@ -328,7 +364,7 @@ func (a *app) organizeFrom(src []source) {
 	}
 	info := []string{"Sortiert " + what + " samt Unterordnern.",
 		"Gleicher Inhalt kommt nur einmal ans Ziel.",
-		"Windows- und Programmordner bleiben unberührt."}
+		"Systemdateien und Windows-Ordner bleiben unberührt."}
 	for {
 		if !a.form(title, info, fs, "weiter") {
 			return
@@ -362,7 +398,8 @@ func (a *app) organizeFrom(src []source) {
 		a.cfg.SortLast = c
 		a.cfg.save()
 	}
-	job.way, job.other = c.Way, c.Other
+	job.way, job.other, job.whole = c.Way, c.Other, c.Whole
+	job.cat, job.small = c.Cat, !c.NoSmall
 	if c.Way == byKind && c.Music > 0 && c.Custom == "" {
 		job.music = musicPresets[c.Music-1].levels
 	}
@@ -387,9 +424,13 @@ func (a *app) organizeFrom(src []source) {
 		return
 	}
 	var ex []string
-	for _, f := range p.files[:min(len(p.files), 5)] {
-		rel, _ := filepath.Rel(job.target, f.dst)
-		ex = append(ex, strings.TrimRight(fit(filepath.Base(f.src), 24), " ")+"  →  "+tail(filepath.Dir(rel), 36))
+	seen := map[string]bool{}
+	for _, f := range p.files { // möglichst verschiedene Ordner zeigen
+		if d := filepath.Dir(f.dst); !seen[d] && len(ex) < 7 {
+			seen[d] = true
+			rel, _ := filepath.Rel(job.target, f.dst)
+			ex = append(ex, strings.TrimRight(fit(filepath.Base(f.src), 24), " ")+"  →  "+tail(filepath.Dir(rel), 40))
+		}
 	}
 	near := job.move && sameVolume(p, job.target)
 	verb := "Sortieren (kopieren)"
@@ -525,9 +566,11 @@ func (f *sortFound) text() string {
 		text string
 	}{{f.placed, "liegen schon richtig"}, {f.same, "mit gleichem Inhalt gibt es am Ziel schon, sie bleiben liegen"},
 		{f.numbered, "mit gleichem Namen, aber anderem Inhalt werden nummeriert"},
-		{f.kept, "mit gleichem Namen gibt es am Ziel schon, die vorhandenen bleiben"},
+		{f.stay, "mit gleichem Namen gibt es am Ziel schon, die vorhandenen bleiben"},
 		{f.over, "ersetzen eine vorhandene Datei (wird überschrieben)"},
-		{f.undated, "ohne Datum kommen in „" + sortNoDate + "“"}, {f.other, "unbekannter Art (bleiben liegen)"},
+		{f.undated, "ohne Datum kommen in „" + sortNoDate + "“"}, {f.small, "kleine Bilder, Videos und Audios kommen in eigene Ordner"},
+		{f.other, "unbekannter Art (bleiben liegen)"}, {f.system, "Systemdateien ausgelassen (bleiben liegen)"},
+		{f.kept, "Programm-, Projekt- und DVD-Ordner bleiben ganz (" + strings.Join(f.keptName, ", ") + ")"},
 		{len(f.problems), "Ordner oder Dateien waren nicht lesbar"}} {
 		if x.n > 0 {
 			t += "\n" + thousands(int64(x.n)) + " " + x.text
@@ -575,7 +618,8 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		name := d.Name()
 		low := strings.ToLower(name)
 		ext := strings.TrimPrefix(filepath.Ext(low), ".")
-		if sysFile(name, false) || low == "thumbs.db" || low == "desktop.ini" || strings.HasSuffix(low, tmpSuffix) {
+		if sysJunk(name) {
+			found.system++
 			return nil
 		}
 		if j.way == byTags && !audioExt[ext] || j.way != byTags && !extAllowed(name, j.exts) {
@@ -595,7 +639,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		if err != nil {
 			rel = name
 		}
-		ctx.kind = sortKind(rel)
+		ctx.kind = sortKindPC(rel)
 		if ctx.kind == sortOther && j.way == byKind && !j.other {
 			found.other++
 			return nil
@@ -606,21 +650,53 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		case byTags:
 			ctx.meta = readTags(path)
 		}
-		levels := j.levels
-		if len(j.music) > 0 && ctx.kind == "Audio" {
+		levels, small := j.levels, false
+		if j.way == byKind {
+			ctx.top, ctx.sub, small = j.group(rel, path, ctx.kind, in.Size())
+		}
+		if len(j.music) > 0 && ctx.kind == "Audio" && !small && ctx.top == "" {
 			if m := readTags(path); m != nil && m.Genre()+m.Artist()+m.Album() != "" {
-				ctx.meta, levels = m, append([]string{"art"}, j.music...)
+				ctx.meta, ctx.sub, levels = m, "", append([]string{"art"}, j.music...)
 			}
 		}
-		dir, noDate := j.target, false
-		for _, lv := range levels {
-			if ctx.mtime.IsZero() && dateTokens[lv] {
-				if !noDate {
+		if small && !slices.Contains(levels, "art") {
+			levels = append(slices.Clone(levels), "klein")
+		}
+		place := func(ctx sortCtx) (dir string, noDate bool) {
+			dir = j.target
+			if !slices.Contains(levels, "art") {
+				dir = filepath.Join(dir, ctx.top)
+			}
+			for _, lv := range levels {
+				if lv == "art" {
+					dir = filepath.Join(dir, ctx.top)
+				}
+				switch {
+				case lv == "klein":
+					dir = filepath.Join(dir, ctx.sub)
+				case !ctx.mtime.IsZero() || !dateTokens[lv]:
+					if dir = filepath.Join(dir, sanitizeName(token(lv, ctx))); lv == "art" {
+						dir = filepath.Join(dir, ctx.sub)
+					}
+				case !noDate:
 					dir, noDate = filepath.Join(dir, sortNoDate), true
 				}
-				continue
 			}
-			dir = filepath.Join(dir, sanitizeName(token(lv, ctx)))
+			return dir, noDate
+		}
+		dir, noDate := place(ctx)
+		for _, was := range []string{"", catOf(rel, ctx.kind)} { // früher anders einsortiert?
+			c := ctx
+			c.top, c.sub = "", was
+			d, _ := place(c)
+			if old := filepath.Join(d, name); j.way == byKind && d != dir && !samePath(old, path) && !inSrc(old) {
+				if st, err := os.Lstat(lp(old)); err == nil && st.Mode().IsRegular() && st.Size() == in.Size() {
+					if h := sum(path); h != "" && h == sum(old) {
+						found.same++
+						return nil
+					}
+				}
+			}
 		}
 		x := filepath.Ext(name)
 		for i := 1; ; i++ {
@@ -643,6 +719,9 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 				}
 			} else if os.IsNotExist(err) {
 				put(path, dst, in, false)
+				if small {
+					found.small++
+				}
 				if i > 1 {
 					found.numbered++
 				}
@@ -668,7 +747,7 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 					put(path, dst, in, true)
 					found.over++
 				} else {
-					found.kept++
+					found.stay++
 				}
 				return nil
 			}
@@ -705,6 +784,12 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 					samePath(path, j.target)) { // was schon im Ziel liegt, ist sortiert
 					return fs.SkipDir
 				}
+				if fp != base && !j.whole && keepDir(path) != "" {
+					if found.kept++; len(found.keptName) < 3 {
+						found.keptName = append(found.keptName, d.Name())
+					}
+					return fs.SkipDir
+				}
 				return nil
 			}
 			if !d.Type().IsRegular() {
@@ -717,6 +802,32 @@ func (j *sortJob) plan(stop func() bool, show func(string)) (*plan, sortFound, e
 		}
 	}
 	return p, found, nil
+}
+
+// group: die Ordner, in die eine Datei nach Größe oder Herkunft gehört. sub liegt
+// in der Art, top darüber. Liegt sie schon in so einem Ordner, bleibt es dabei.
+func (j *sortJob) group(rel, path, kind string, size int64) (top, sub string, small bool) {
+	ext := strings.ToLower(filepath.Ext(rel))
+	if j.cat == catOwn {
+		if top = messengerOf(rel); top == "WhatsApp" && kind == "Audio" && strings.HasPrefix(strings.ToLower(filepath.Base(rel)), "ptt-") {
+			return top, "Sprachnachrichten", false
+		}
+	}
+	if j.small && maybeSmall(kind, ext, size) && isSmall(kind, path) {
+		return top, smallDir[kind], true
+	}
+	if j.cat == catNone || top != "" {
+		return top, "", false
+	}
+	for _, d := range strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/") {
+		if catKnown(kind, d) && d != catRest(kind) && d != smallDir[kind] {
+			return "", d, false
+		}
+	}
+	if maybeShot(rel, kind, ext) && isShot(path) {
+		return "", catShots, false
+	}
+	return "", catOf(rel, kind), false
 }
 
 func parsePattern(s string) []string {

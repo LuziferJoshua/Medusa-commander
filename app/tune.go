@@ -395,7 +395,7 @@ func (a *app) ownForm(adb bool) bool {
 				return "nein"
 			}
 			return "ja"
-		}, func(int) { c.NoMtpWait = !c.NoMtpWait }, "ja = Windows bekommt den nächsten Auftrag erst, wenn der vorige sicher erledigt ist. nein = etwas schneller, dafür weniger sicher."})
+		}, func(int) { c.NoMtpWait = !c.NoMtpWait }, "ja = Windows bekommt den nächsten Auftrag erst, wenn der vorige sicher erledigt ist. nein = etwas schneller.\n⚠ Bei nein kann sich Windows an schwachen Handys verschlucken und hängen bleiben."})
 	}
 	fs = append(fs, field{"Zeitliche Verzögerung", pause, func(d int) {
 		if !c.NoMtpWait {

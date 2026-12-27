@@ -153,7 +153,7 @@ func (a *app) mtpSettings() {
 	fs := []field{
 		{"MTP-Reset", func() string { return mtpModes[c.MtpMode] },
 			func(d int) { c.MtpMode = (c.MtpMode + d + 3) % 3 },
-			"Wann Medusa beim Kopieren vom Handy die USB-Verbindung neu startet: bei einem Einbruch gegenüber dem Tempo am Anfang, unter einer festen Geschwindigkeit, oder nie von selbst. Beim Kopieren geht es jederzeit mit der Taste R."},
+			"Wann Medusa beim Kopieren vom Handy die USB-Verbindung neu startet: bei einem Einbruch gegenüber dem Tempo am Anfang, unter einer festen Geschwindigkeit, oder nie von selbst. Beim Kopieren geht es jederzeit mit der Taste R.\n⚠ Beim Neustart ist das Handy kurz weg. Andere Programme, die gerade auf das Handy zugreifen, verlieren die Verbindung."},
 		{"  Prozent: Verlust ab", func() string { return idle(mtpPercent, fmt.Sprintf("%d %%", c.UsbLoss)) },
 			func(d int) { c.UsbLoss, c.MtpMode = clamp(c.UsbLoss+25*d, 25, 75), mtpPercent },
 			"So viel langsamer als in der ersten Minute muss es werden. 25 % reagiert empfindlich, 75 % nur bei starkem Einbruch."},
@@ -199,7 +199,7 @@ func (a *app) mtpSettings() {
 			}
 			return "AN"
 		}, func(int) { c.NoMtpWait = !c.NoMtpWait },
-			"AN = Windows bekommt den nächsten Auftrag erst, wenn der vorige sicher erledigt ist. So sammeln sich keine Aufträge an, und es wird nie aus Versehen gleichzeitig kopiert. AUS = etwas schneller bei vielen kleinen Dateien, dafür weniger sicher. Bei USB-Debugging wird immer abgewartet, AUS schaltet dort nur die Verzögerung frei."},
+			"AN = Windows bekommt den nächsten Auftrag erst, wenn der vorige sicher erledigt ist. So sammeln sich keine Aufträge an, und es wird nie aus Versehen gleichzeitig kopiert. AUS = etwas schneller bei vielen kleinen Dateien, dafür weniger sicher. Bei USB-Debugging wird immer abgewartet, AUS schaltet dort nur die Verzögerung frei.\n⚠ Bei AUS kann sich Windows an schwachen Handys verschlucken und hängen bleiben."},
 		{"  Kopierverzögerung *", func() string {
 			s := "keine"
 			if c.MtpDelay > 0 {
@@ -227,16 +227,16 @@ func (a *app) mtpSettings() {
 			}
 			return "neu einrichten"
 		}, func(int) { c.NoMtpDriver = !c.NoMtpDriver },
-			"neu einrichten = Steckst du ein Handy an, richtet Windows dessen MTP-Treiber einmal frisch ein, danach erscheint das Laufwerk. Das dauert ein paar Sekunden länger. Während einer Kopie passiert das nie. Auf dem Handy wird nichts gelöscht."},
+			"neu einrichten = Steckst du ein Handy an, richtet Windows dessen MTP-Treiber einmal frisch ein, danach erscheint das Laufwerk. Das dauert ein paar Sekunden länger. Während einer Kopie passiert das nie. Auf dem Handy wird nichts gelöscht.\n⚠ Braucht Administratorrechte. Andere Handy-Programme erkennen das Gerät dabei kurz nicht."},
 		{"USB-Debugging (ADB)", func() string {
 			if c.NoAdb {
 				return "AUS"
 			}
 			return "AN – wenn ein Handy es anbietet"
 		}, func(int) { c.NoAdb = !c.NoAdb },
-			"AN = Medusa startet Googles Hilfsprogramm adb.exe, sobald ein Handy mit USB-Debugging angeschlossen ist. AUS = adb.exe wird nie gestartet, es bleibt das normale Handy-Laufwerk. Stürzt adb.exe mehrfach ab, schaltet Medusa es von selbst ab."},
+			"AN = Medusa startet Googles Hilfsprogramm adb.exe, sobald ein Handy mit USB-Debugging angeschlossen ist. AUS = adb.exe wird nie gestartet, es bleibt das normale Handy-Laufwerk. Stürzt adb.exe mehrfach ab, schaltet Medusa es von selbst ab.\n⚠ USB-Debugging erlaubt dem PC vollen Zugriff auf das Handy. Am Handy nur für den eigenen PC zustimmen und es nach dem Sichern wieder ausschalten."},
 		{"  Priorität von adb.exe", c.adbPrioText, func(d int) { c.AdbPrio = (c.adbPrio() + d + 3) % 3 },
-			"Wie wichtig Windows den ADB-Dienst nimmt. Vorgabe: Echtzeit. Das erlaubt Windows nur, wenn Medusa als Administrator läuft, sonst wird es von selbst Hoch. Medusa sieht alle 30 Sekunden nach und setzt die Priorität neu, wenn sie sich geändert hat. Ruckelt die Maus beim Kopieren, nimm Hoch."},
+			"Wie wichtig Windows den ADB-Dienst nimmt. Vorgabe: Echtzeit. Das erlaubt Windows nur, wenn Medusa als Administrator läuft, sonst wird es von selbst Hoch. Medusa sieht alle 30 Sekunden nach und setzt die Priorität neu, wenn sie sich geändert hat.\n⚠ Echtzeit geht allem anderen vor, auch Maus und Tastatur. Ruckelt der PC beim Kopieren, nimm Hoch."},
 		kickField(&c.NoAdbKick),
 		{"  CPU-Last begrenzen", c.cpuMaxText, func(d int) {
 			i := slices.Index(cpuMaxSteps, c.cpuMax()) + d + len(cpuMaxSteps)

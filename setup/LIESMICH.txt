@@ -55,9 +55,15 @@ SPEZIALFUNKTIONEN
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung
     (HDD/SSD/USB/CD/Netzwerk/RAM-Disk).
-  • Duplikate finden (exakte Größe, dann Hash; Medientyp-Modus).
+  • Duplikate finden, auch auf ganzen Laufwerken: gleiche Größe, dann
+    Inhalt. Windows- und Programmordner bleiben außen vor. Gelöscht wird
+    nach Rückfrage und nur in den Papierkorb.
   • Sortieren / Einordnen: Musik nach Genre/Interpret/Titel,
-    Dateien nach Datum (Jahr/Quartal/Monat/Woche/Tag) als Baumstruktur.
+    Dateien nach Art und Datum (Jahr/Quartal/Monat/Woche/Tag), nach
+    Herkunft (Kamera, WhatsApp, Downloads ...) oder WhatsApp & Co. ganz
+    extra. Kleine Bilder, Videos und Töne kommen in eigene Ordner.
+    Systemdateien und Programmordner bleiben liegen.
+  • Erklärung zu jedem Menüpunkt, Feld und Knopf: Maus kurz ruhen lassen.
   • Dateisuche nach Name, Größe, Datum (von/bis).
   • Bildvorschau, Ansichten umschaltbar (Details/Kurz/große Symbole),
     Miniaturgröße per Mausrad.

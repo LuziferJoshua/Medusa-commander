@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -183,7 +184,7 @@ func optionFields(o *options) []field {
 			return "ich selbst"
 		}, flip(&o.Auto), "Autopilot: Medusa sucht selbst die beste Anzahl gleichzeitiger Dateien und regelt bei einem Einbruch herunter. \"Ich selbst\": die Anzahl bleibt fest auf deinem Wert."},
 		{"Dateien gleichzeitig", func() string { return fmt.Sprint(o.Workers) }, num(&o.Workers, 1, 1, maxWorkers),
-			"Wie viele Dateien gleichzeitig geschrieben werden. Mehr hilft bei vielen kleinen Dateien, aber bei SMR-Platten bricht der Cache früher ein. Für große Platten oft 1 am besten."},
+			"Wie viele Dateien gleichzeitig geschrieben werden. Mehr hilft bei vielen kleinen Dateien, aber bei SMR-Platten bricht der Cache früher ein. Für große Platten oft 1 am besten.\n⚠ Zu viele auf einmal bremsen mechanische Platten stark und lassen USB-Sticks manchmal abstürzen."},
 		{"Autopilot höchstens", func() string { return fmt.Sprint(o.AutoMax) }, num(&o.AutoMax, 1, 1, maxWorkers),
 			"Obergrenze, bis zu der der Autopilot hochgehen darf. Schützt die Platte vor zu vielen gleichzeitigen Zugriffen."},
 		{"Blockgröße", func() string { return fmt.Sprintf("%d MB", o.BlockMB) }, func(d int) {
@@ -194,15 +195,15 @@ func optionFields(o *options) []field {
 			}
 		}, "Wie viel am Stück gelesen und geschrieben wird. Große Blöcke bedeuten weniger Verwaltungsaufwand und sind bei großen Dateien meist schneller."},
 		{"Einbruchschutz", func() string { return onOff(o.Guard) }, flip(&o.Guard),
-			"Fällt die Schreibrate drastisch (SMR-Cache voll), legt Medusa automatisch eine Erholungspause ein, damit die Platte sich fängt."},
+			"Fällt die Schreibrate drastisch (SMR-Cache voll), legt Medusa automatisch eine Erholungspause ein, damit die Platte sich fängt.\n⚠ Aus: Große Platten können beim Kopieren minutenlang fast stehen bleiben."},
 		{"  Einbruch unter", func() string { return fmt.Sprintf("%d MB/s", o.GuardMB) }, num(&o.GuardMB, 5, 5, 200),
 			"Unter diesem Tempo gilt die Platte als eingebrochen. Richtwert: etwa ein Zehntel der normalen Schreibrate der Platte."},
 		{"  erste Pause", func() string { return fmt.Sprintf("%d s", o.RestSec) }, num(&o.RestSec, 10, 10, 300),
 			"Länge der ersten Erholungspause. Hilft sie nicht, verlängert Medusa die nächste automatisch."},
 		{"Hänger-Wächter", func() string { return onOff(o.StallGuard) }, func(int) { o.StallGuard = !o.StallGuard },
-			"Antwortet die Platte praktisch gar nicht mehr (verhangener Cache), schließt Medusa die Zugriffe, stößt den Vorgang neu an und gibt der Platte Ruhe – höchstens einmal pro Minute."},
+			"Antwortet die Platte praktisch gar nicht mehr (verhangener Cache), schließt Medusa die Zugriffe, stößt den Vorgang neu an und gibt der Platte Ruhe – höchstens einmal pro Minute.\n⚠ Aus: Hängt die Platte, hängt auch die Kopie, bis sie von selbst wiederkommt."},
 		{"  dabei Platte neu starten", func() string { return onOff(o.StallSpin) }, func(int) { o.StallSpin = !o.StallSpin },
-			"Zusätzlich die Zielplatte übers Windows-Power-Management herunter- und wieder hochfahren. Braucht Administratorrechte und betrifft nie die Systemplatte."},
+			"Zusätzlich die Zielplatte übers Windows-Power-Management herunter- und wieder hochfahren. Braucht Administratorrechte und betrifft nie die Systemplatte.\n⚠ Andere Programme, die gerade auf diese Platte schreiben, bekommen dabei Fehler. Vorher dort nichts Ungespeichertes offen haben."},
 		{"Reihenfolge", func() string {
 			if o.TopDown {
 				return "von oben nach unten"
@@ -216,7 +217,7 @@ func optionFields(o *options) []field {
 		{"Tempolimit", func() string { return limitText(o.LimitMB) }, num(&o.LimitMB, 10, 0, 2000),
 			"Bremst das Kopieren absichtlich auf höchstens dieses Tempo, damit der Rechner nebenher benutzbar bleibt. 0 = kein Limit."},
 		{"Kopie prüfen (dauert länger)", func() string { return onOff(o.Verify) }, flip(&o.Verify),
-			"Liest jede Kopie nach dem Schreiben noch einmal und vergleicht sie per Prüfsumme mit dem Original. Sicherer, aber langsamer."},
+			"Liest jede Kopie nach dem Schreiben noch einmal und vergleicht sie per Prüfsumme mit dem Original. Sicherer, aber etwa doppelt so lang."},
 	}
 }
 
@@ -242,10 +243,10 @@ func (a *app) settings() {
 			"Für den Notfall: Ist der Prozessor 20 Sekunden voll ausgelastet, geht der Hintergrund eine Stufe herunter, nach weiteren 20 Sekunden auf Standbild. Liegt er danach 30 Sekunden unter 60 %, geht es eine Stufe herauf, unter 50 % gleich ganz. Auf schwachen PCs, die schon der Hintergrund auslastet, merkt sich Medusa die passende Stufe. Umstellen des Hintergrunds von Hand hebt das auf."},
 		field{"Leserechte freischalten", func() string { return map[bool]string{true: "automatisch", false: "nachfragen"}[rights] },
 			func(int) { rights = !rights },
-			"Fehlt beim Öffnen einer Datei das Leserecht, kann Medusa es als Administrator eintragen – automatisch oder nach Rückfrage. Windows- und Programmordner bleiben unangetastet."},
+			"Fehlt beim Öffnen einer Datei das Leserecht, kann Medusa es als Administrator eintragen – automatisch oder nach Rückfrage. Windows- und Programmordner bleiben unangetastet.\n⚠ Medusa nimmt eingetragene Rechte später nicht zurück."},
 		field{"Download-Markierung", func() string { return map[bool]string{false: "beim Öffnen entfernen", true: "behalten"}[keep] },
 			func(int) { keep = !keep },
-			"Windows markiert Dateien aus dem Internet und warnt beim Öffnen. Medusa entfernt die Markierung vorher. Damit entfällt auch die Warnung vor unbekannten Programmen – nur Downloads öffnen, denen du vertraust."})
+			"Windows markiert Dateien aus dem Internet und warnt beim Öffnen. Medusa entfernt die Markierung vorher.\n⚠ Damit entfällt auch die Warnung vor unbekannten Programmen. Nur Downloads öffnen, denen du vertraust."})
 	if a.form("Kopier-Einstellungen", []string{"Startwerte für neue Kopieraufträge"}, fs, "speichern") {
 		a.cfg.Options, a.cfg.StartTest, a.cfg.AutoRights, a.cfg.KeepMark = o, st, rights, keep
 		a.cfg.save()
@@ -340,7 +341,7 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 				case <-end:
 					return
 				case <-time.After(100 * time.Millisecond):
-					show(fmt.Sprintf("%d Dateien, %s", sc.found.Load(), human(sc.foundSize.Load())))
+					show(fmt.Sprintf("%s Dateien, %s – neu oder geändert: %s", thousands(sc.found.Load()), human(sc.foundSize.Load()), human(sc.todo.Load())))
 					sc.cancel.Store(stop())
 				}
 			}
@@ -357,8 +358,13 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 	o.Move = move
 	po := policySkip
 	info := []string{
-		fmt.Sprintf("%s: %d Dateien, %s", verb, len(p.files), human(p.bytes)),
+		"", "", // Menge und Dauer, hängen von der Auswahl für geänderte Dateien ab
 		"Ziel: " + dst, "Platte: " + to.describe(),
+	}
+	amount := func() {
+		n, b := p.need(po)
+		info[0] = fmt.Sprintf("Wirklich zu kopieren: %s Dateien, %s", thousands(int64(n)), human(b))
+		info[1] = a.cfg.copyGuess(from, to, n, b)
 	}
 	for _, w := range why {
 		info = append(info, "!"+w)
@@ -368,7 +374,7 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 		dbg("Fahrplan: %d Zielordner gelesen, %d Einzelabfragen gespart", sc.lists, sc.saved)
 	}
 	if p.identical > 0 {
-		info = append(info, fmt.Sprintf("%d identische Dateien werden übersprungen", p.identical))
+		info = append(info, fmt.Sprintf("%s identische Dateien (%s) werden übersprungen", thousands(int64(p.identical)), human(p.sameBytes)))
 	}
 	if n := len(p.problems); n > 0 {
 		info = append(info, fmt.Sprintf("!%d Hinweise beim Einlesen (stehen im Protokoll)", n))
@@ -381,9 +387,10 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 		info = append(info, fmt.Sprintf("!%d Dateien gibt es am Ziel schon, aber anders", p.conflicts))
 		fs = append([]field{{"Vorhandene andere Dateien", func() string {
 			return []string{"behalten", "behalten + Duplikat", "größere übernehmen", "neuere übernehmen", "überschreiben"}[po]
-		}, func(d int) { po = policy((int(po) + d + 5) % 5) },
-			"Vorhandene, aber abweichende Dateien: behalten (bleibt, nichts kopiert) · behalten + Duplikat (Quelle als \" (1)\" daneben, Original bleibt) · größere übernehmen (nur wenn die Quelle GRÖSSER ist) · neuere übernehmen (nur wenn die Quelle NEUER ist) · überschreiben (immer). Gleiche Dateien (Größe + Zeit) werden ohnehin übersprungen."}}, fs...)
+		}, func(d int) { po = policy((int(po) + d + 5) % 5); amount() },
+			"Vorhandene, aber abweichende Dateien: behalten (bleibt, nichts kopiert) · behalten + Duplikat (Quelle als \" (1)\" daneben, Original bleibt) · größere übernehmen (nur wenn die Quelle GRÖSSER ist) · neuere übernehmen (nur wenn die Quelle NEUER ist) · überschreiben (immer). Gleiche Dateien (Größe + Zeit) werden ohnehin übersprungen.\n⚠ Bei überschreiben, größere und neuere übernehmen ist die alte Fassung am Ziel endgültig weg, sie kommt nicht in den Papierkorb."}}, fs...)
 	}
+	amount()
 	if !a.cfg.AutoCopy { // Automatik: Options-Fenster überspringen
 		if !a.form(verb, info, fs, "START") {
 			a.reload()
@@ -391,7 +398,7 @@ func (a *app) copyFlow(src []source, target string, move, allowRename bool) {
 		}
 	}
 	skipped := p.apply(po)
-	t := &task{verb: verb, label: shorten(what, 40), plan: p, opt: o, skipped: skipped, dst: dst, src: src}
+	t := &task{verb: verb, label: shorten(what, 40), plan: p, opt: o, skipped: skipped, dst: dst, src: src, costKey: copyCostKey(from, to)}
 	a.enqueue(t)
 	a.reload()
 	// Nicht automatisch ins Kopierfenster springen: der Benutzer soll weiter
@@ -547,12 +554,9 @@ func (a *app) drawJob(j *job, verb string, rate, avg10, rd, wr float64, hist []f
 	a.ghost(x, 1, fmt.Sprintf("%s von %s   %d von %d Dateien   %.1f %%", human(done), human(all), j.filesOK.Load(), len(j.plan.files), pct), colDir)
 	a.ghost(x, 2, bar(iw, done, all), colCursor)
 	el := time.Since(j.start)
-	eta := "-"
-	if avg := float64(done) / el.Seconds(); avg > 1 && el > 5*time.Second {
-		eta = dur(time.Duration(float64(all-done) / avg * 1e9)) // Durchschnitt enthält die Pausen
-	}
+	eta := cmp.Or(j.etaText(), "Restzeit gleich")
 	a.ghost(x, 3, fmt.Sprintf("Jetzt %s/s   Quelle liest %s/s   Ziel schreibt %s/s", human(int64(rate)), human(int64(rd)), human(int64(wr))), colText)
-	a.ghost(x, 4, fmt.Sprintf("Schnitt (10 s): %s/s (%s)   Zeit %s   Rest etwa %s", human(int64(avg10)), perHour(avg10), dur(el), eta), colText)
+	a.ghost(x, 4, fmt.Sprintf("Schnitt (10 s): %s/s (%s)   Zeit %s   %s", human(int64(avg10)), perHour(avg10), dur(el), eta), colText)
 	a.ghost(x, 5, "Dateigröße: "+sizes, colText)
 
 	mode := "von Hand"
@@ -632,6 +636,8 @@ type jobReport struct {
 	bad         bool
 	log         string
 	hasLog      bool
+	costKey     string
+	cost        copyCost
 }
 
 func buildReport(j *job, skipped int, label string) jobReport {
@@ -673,7 +679,7 @@ func buildReport(j *job, skipped int, label string) jobReport {
 	if j.cancelled.Load() || len(j.errs) > 0 {
 		t += "\n\nEinfach denselben Auftrag nochmal starten: Fertige Dateien werden übersprungen."
 	}
-	return jobReport{title, t, bad, log, len(j.errs)+len(j.plan.problems)+len(j.events) > 0}
+	return jobReport{title: title, text: t, bad: bad, log: log, hasLog: len(j.errs)+len(j.plan.problems)+len(j.events) > 0}
 }
 
 func (a *app) showReport(r jobReport) {
@@ -752,7 +758,7 @@ func (a *app) startTest() {
 				return "testen"
 			}
 			return "auslassen"
-		}, func(int) { cs[i].on = !cs[i].on }, "Dieses Laufwerk jetzt vermessen oder überspringen."})
+		}, func(int) { cs[i].on = !cs[i].on }, "Dieses Laufwerk jetzt vermessen oder überspringen. Die Testdateien löscht Medusa danach wieder."})
 	}
 	info := []string{"Medusa misst, wie viele Lese- und Schreibvorgänge gleichzeitig",
 		"gehen, bevor die Geschwindigkeit abstürzt. Etwa 1-2 min je Platte,", "Testdateien werden wieder gelöscht.",

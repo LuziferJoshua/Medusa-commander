@@ -50,6 +50,7 @@ type app struct {
 	keyAt           time.Time // wann zuletzt geblättert wurde
 	kbTimer         *time.Timer
 	regions         []region // Hilfetext-Flaechen der aktuellen Ausgabe
+	keepOut         rect     // offenes Menü: Die Erklärung kommt daneben, nicht darüber
 	tipShown        bool     // ob gerade eine Blase/Vorschau sichtbar ist
 	hov1, hov2      *time.Timer
 	hov0            *time.Timer
@@ -237,6 +238,16 @@ func Run(s tcl.Screen) {
 	needDraw := true
 	for !a.quit {
 		if r, ok := a.popReport(); ok {
+			if r.costKey != "" {
+				m := map[string]copyCost{r.costKey: r.cost}
+				for k, v := range a.cfg.CopyCost {
+					if k != r.costKey {
+						m[k] = v
+					}
+				}
+				a.cfg.CopyCost = m
+				a.cfg.save()
+			}
 			a.showReport(r)
 			a.reload() // Zielpanel zeigt die kopierten Dateien sofort
 			needDraw = true
@@ -1397,8 +1408,8 @@ func (a *app) press(k tcl.Key, m tcl.ModMask) func() {
 	return func() { a.key(tcl.NewEventKey(k, 0, m)) }
 }
 
-// menu: die F9-Menüzeile mit denselben fünf Menüs wie im Original.
-func (a *app) menu(at int) {
+// menus: die fünf Menüs der F9-Menüzeile wie im Original.
+func (a *app) menus() (names []string, menus [][]item) {
 	side := func(i int) []item {
 		p := a.p[i]
 		sort := func(s string) func() { return func() { p.setSort(s); a.reload() } }
@@ -1420,8 +1431,8 @@ func (a *app) menu(at int) {
 		}
 	}
 	p := func() *panel { return a.p[a.act] }
-	names := []string{"Links", "Dateien", "Befehle", "Medusa", "Rechts"}
-	menus := [][]item{side(0), {
+	names = []string{"Links", "Dateien", "Befehle", "Medusa", "Rechts"}
+	menus = [][]item{side(0), {
 		{"Hilfe", "F1", a.help}, {"Ansehen", "F3", a.viewOrEnter}, {"Bearbeiten", "F4", a.press(tcl.KeyF4, 0)},
 		{"Kopieren", "F5", func() { a.copyChosen(false) }}, {"Umbenennen/Verschieben", "F6", func() { a.copyChosen(true) }},
 		{"Ordner anlegen", "F7", a.mkdir}, {"Löschen", "F8", a.remove},
@@ -1444,6 +1455,11 @@ func (a *app) menu(at int) {
 		{"Fenster tauschen", "Strg+U", a.press(tcl.KeyCtrlU, 0)}, {"Fenster aus/ein", "Strg+O", a.press(tcl.KeyCtrlO, 0)},
 	}, a.medusaItems(), side(1)}
 	menus[2] = forEdition(menus[2])
+	return names, menus
+}
+
+func (a *app) menu(at int) {
+	names, menus := a.menus()
 	sel := 0
 	prevBtn := tcl.Button1 | tcl.ButtonSecondary | tcl.ButtonMiddle // offnender Klick zählt nicht
 	nameLo := make([]int, len(names))
@@ -1460,6 +1476,7 @@ func (a *app) menu(at int) {
 			nameLo[i] = x
 			x = a.solid(x, 0, "  "+n+"  ", fg, bg)
 			nameHi[i] = x
+			a.tip(nameLo[i], 0, x-nameLo[i], menuHelp(n))
 			x += 2
 		}
 		m := menus[at]
@@ -1480,7 +1497,9 @@ func (a *app) menu(at int) {
 				fg, bg = colBlack, colTitle
 			}
 			a.solid(bx, by+i, fit(it.text, iw-runewidth.StringWidth(it.key))+it.key, fg, bg)
+			a.tip(bx, by+i, iw, menuHelp(it.text))
 		}
+		a.keepOut = rect{boxLeft, 0, w, boxH + 1}
 		switch e := a.next().(type) {
 		case *tcl.EventKey:
 			step := 0
@@ -1530,6 +1549,8 @@ func (a *app) menu(at int) {
 				return // auch Klick auf Trenner/Rand schließt
 			case press1: // Klick irgendwo außerhalb des Menüs
 				return
+			case btn == 0 && mxp >= boxLeft && mxp < boxLeft+w && myp >= by && myp < by+len(m) && m[myp-by].run != nil:
+				sel = myp - by // Mauszeiger bewegt sich
 			}
 		}
 	}

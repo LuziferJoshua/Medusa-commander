@@ -278,6 +278,7 @@ type config struct {
 	NoVideoSound bool                 // Videos in der Voransicht ohne Ton
 	Tune         map[string]phoneTune // je Handy gemessene beste Werte für kleine und große Dateien
 	TuneSkip     map[string]bool      // was der Test nicht ausprobieren soll: many, wait, delay, small, big
+	CopyCost     map[string]copyCost  // Zeit je Byte und Datei bei der letzten Kopie zwischen zwei Laufwerken
 	Runs         map[string][]copyRun // die letzten Kopien je Handy, zum Vergleichen der Dauer
 	TuneUse      bool                 // „Nur Medien“ kopiert mit diesen Werten
 	MtpTest      map[string]phoneTest // Selbsttest je Handy: so viele Dateien gleichzeitig verträgt es

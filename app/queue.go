@@ -24,6 +24,7 @@ type task struct {
 	src         []source
 	j           *job // gesetzt, sobald der Auftrag läuft
 	done        bool
+	costKey     string // Quelle und Ziel, für die Schätzung beim nächsten Mal
 	avg         pace   // wirkliches Tempo
 	sizes       avgWin // Durchschnittsgröße der letzten 30 s
 }
@@ -101,7 +102,8 @@ func (a *app) runQueue() {
 			select {
 			case <-j.finished:
 				running = false
-			case <-tick.C:
+			case now := <-tick.C:
+				j.etaTick(now)
 				a.s.PostEvent(tcl.NewEventInterrupt(nil)) // Leiste im Hauptfenster auffrischen
 			}
 		}
@@ -124,6 +126,9 @@ func (a *app) runQueue() {
 			}
 		}
 		a.jobs = out
+		if c, ok := j.cost(); ok && t.costKey != "" {
+			rep.costKey, rep.cost = t.costKey, c
+		}
 		a.jobReports = append(a.jobReports, rep)
 		last := len(out) == 0
 		a.jobsMu.Unlock()
@@ -221,7 +226,11 @@ func (a *app) drawQueueStrip() {
 		if avg, n := t.sizes.get(); n > 0 {
 			size = "  Ø " + human(avg) + " je Datei"
 		}
-		lines = append(lines, fmt.Sprintf("► %s %s %.0f%%  %s/s (%s)%s", t.verb, t.label, p, human(int64(rate)), perHour(rate), size))
+		left := j.etaText()
+		if left != "" {
+			left = "  " + left
+		}
+		lines = append(lines, fmt.Sprintf("► %s %s %.0f%% von %s%s  %s/s (%s)%s", t.verb, t.label, p, human(t.plan.bytes), left, human(int64(rate)), perHour(rate), size))
 	}
 	lines[len(lines)-1] += " ·Strg+W"
 	w := 0

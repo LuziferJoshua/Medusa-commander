@@ -35,7 +35,9 @@ func (a *app) popup(px, py int, items []string) int {
 				fg, bg = colBlack, colTitle
 			}
 			a.solid(bx, by+i, fit(s, iw), fg, bg)
+			a.tip(bx, by+i, iw, menuHelp(s))
 		}
+		a.keepOut = rect{px, py, w, len(items) + 2}
 		step := func(d int) {
 			for sel = (sel + d + len(items)) % len(items); items[sel] == ""; sel = (sel + d + len(items)) % len(items) {
 			}
@@ -64,7 +66,7 @@ func (a *app) popup(px, py int, items []string) int {
 				if !inside {
 					return -1
 				}
-			} else if ev.Buttons() == 0 && inside { // Mauszeiger bewegt sich
+			} else if ev.Buttons() == 0 && inside && items[my-by] != "" { // Mauszeiger bewegt sich
 				sel = my - by
 			}
 		}
@@ -426,11 +428,11 @@ func (a *app) attributes(p *panel) {
 	}
 	fs := []field{
 		{"Schreibgeschützt", func() string { return onOff(ro) }, func(int) { ro = !ro },
-			"Schreibgeschützt: die Datei kann nicht verändert oder gelöscht werden, bis der Schutz entfernt wird."},
+			"Schreibgeschützt: die Datei kann nicht verändert oder gelöscht werden, bis der Schutz entfernt wird.\n⚠ Programme können dann nicht mehr in diese Datei speichern."},
 		{"Versteckt", func() string { return onOff(hidden) }, func(int) { hidden = !hidden },
-			"Versteckt: erscheint im Explorer normalerweise nicht. Medusa zeigt sie trotzdem (in eigener Farbe)."},
+			"Versteckt: erscheint im Explorer normalerweise nicht. Medusa zeigt sie trotzdem (in eigener Farbe).\n⚠ Im Explorer und in vielen Programmen findest du sie danach nicht mehr."},
 		{"System", func() string { return onOff(system) }, func(int) { system = !system },
-			"System: markiert die Datei als Systemdatei. Ändern braucht meist Administratorrechte."},
+			"System: markiert die Datei als Systemdatei. Ändern braucht meist Administratorrechte.\n⚠ Bei Dateien von Windows bitte nichts ändern, sonst startet Windows vielleicht nicht mehr. Eigene Dateien mit diesem Zeichen lassen viele Programme aus, auch bei Sicherungen."},
 	}
 	if !a.form("Attribute ändern", info, fs, "anwenden") {
 		return

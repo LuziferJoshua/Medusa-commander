@@ -724,6 +724,9 @@ func (a *app) drawPanel(i int) {
 		a.ghost(tx, 0, title, colTitle)
 	}
 	a.histZone[i] = [2]int{bx, bx + runewidth.StringWidth(btn)}
+	a.tip(bx, 0, runewidth.StringWidth(btn), menuHelps["Arbeitsverlauf ..."])
+	a.tip(nx, 0, runewidth.StringWidth(net), menuHelps["Netzwerk: Computer suchen ..."])
+	a.tip(dx, 0, runewidth.StringWidth(drv), menuHelps["Laufwerksübersicht"])
 	if i == a.act {
 		a.solid(bx, 0, btn, colBlack, colMark)
 		a.solid(nx, 0, net, colBlack, colMark)

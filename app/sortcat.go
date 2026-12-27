@@ -56,6 +56,20 @@ func (c catRule) label(kind string) string {
 	return c.name + "-" + catTail[kind]
 }
 
+// messengerOf: Kommt die Datei aus einem Messenger oder sozialen Netz? "" = nein.
+func messengerOf(rel string) string {
+	p := "/" + strings.ToLower(filepath.ToSlash(rel))
+	for _, c := range catRules {
+		switch c.name {
+		case "WhatsApp", "Telegram", "Signal", "Facebook", "Instagram", "TikTok", "Snapchat":
+			if c.re.MatchString(p) {
+				return c.name
+			}
+		}
+	}
+	return ""
+}
+
 func catRest(kind string) string { return "Sonstige " + catTail[kind] }
 
 // catOf: Ordner der Kategorie für die Datei rel (Pfad am Handy), "" = diese Art hat

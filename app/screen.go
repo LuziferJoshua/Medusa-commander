@@ -120,7 +120,7 @@ func (a *app) next() tcl.Event {
 	a.drawTip()
 	a.hidePreview() // sie läge sonst über dem Fenster und seinen Knöpfen
 	a.s.Show()
-	a.regions = a.regions[:0]
+	a.regions, a.keepOut = a.regions[:0], rect{}
 	for {
 		ev := a.s.PollEvent()
 		switch e := ev.(type) {
@@ -130,6 +130,7 @@ func (a *app) next() tcl.Event {
 			x, y := e.Position()
 			if x != a.mouseX || y != a.mouseY {
 				a.mouseX, a.mouseY, a.mouseAt = x, y, time.Now()
+				a.armHover() // sonst zeichnet bei ruhender Maus niemand die Erklärung
 			}
 		}
 		if ev == nil {
@@ -209,7 +210,11 @@ func (a *app) choose(title, text string, danger bool, buttons ...string) int {
 			start := bx
 			bx = a.solid(bx, by, "[ "+b+" ]", fg, bb) + 2
 			zones[i] = [2]int{start, bx - 2}
+			if h := btnHelp(title, b); len(buttons) > 1 { // „OK“ allein erklärt sich selbst
+				a.tip(start, by, bx-2-start, h)
+			}
 		}
+		a.keepOut = rect{x - 2, y - 1, iw + 4, len(lines) + 5}
 		switch ev := a.next().(type) {
 		case *tcl.EventKey:
 			if hidden > 0 {
@@ -323,6 +328,18 @@ func (a *app) input(title, label, value string) (string, bool) {
 
 // hintBar zeichnet eine Hinweiszeile mit anklickbarem "Enter" und "Esc".
 // Liefert die x-Bereiche (für Mausklicks) auf Zeile y.
+// boxTips: wie box, rückt aber etwas nach links, wenn sonst rechts kein Platz für
+// die Erklärungen wäre.
+func (a *app) boxTips(title string, w, h int, bg tcl.Color) (int, int, int) {
+	const room, least = 40, 27
+	w, h = min(w, a.w-2), min(h, a.h-1)
+	x := (a.w - w) / 2
+	if a.w-w >= least {
+		x = min(x, max(a.w-w-room, 0))
+	}
+	return a.boxAt(title, x, max((a.h-h)/2, 0), w, h, bg)
+}
+
 func (a *app) hintBar(x, y int, enterLabel string) (ez [2]int, sz [2]int) {
 	e0 := x
 	x = a.solid(x, y, " Enter ", colBlack, colTitle)
@@ -331,7 +348,9 @@ func (a *app) hintBar(x, y int, enterLabel string) (ez [2]int, sz [2]int) {
 	s0 := x
 	x = a.solid(x, y, " Esc ", colBlack, colTitle)
 	sz = [2]int{s0, x}
-	a.solid(x, y, " abbrechen", colDim, colDlg)
+	end := a.solid(x, y, " abbrechen", colDim, colDlg)
+	a.tip(ez[0], y, s0-ez[0], startHelp(enterLabel))
+	a.tip(s0, y, end-s0, helpEsc)
 	return
 }
 
@@ -361,6 +380,9 @@ func (a *app) inputLine(title, label, value string, allowEmpty, secret bool) (st
 		a.solid(x, y+2, s, colDir, colField)
 		a.s.ShowCursor(x+c, y+2)
 		ez, sz := a.hintBar(x, y+4, "weiter")
+		a.tip(x, y+1, w, inputHelp(label))
+		a.tip(x, y+2, w, inputHelp(label))
+		a.keepOut = rect{x - 2, y - 1, w + 4, 7}
 		done := func() (string, bool, bool) {
 			if secret {
 				return string(e.r), true, true
@@ -437,7 +459,7 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 	}
 	for {
 		a.draw()
-		x, y, w := a.box(title, 76, len(info)+len(rows)+6, colDlg)
+		x, y, w := a.boxTips(title, 76, len(info)+len(rows)+6, colDlg)
 		for i, l := range info {
 			c := colDlgTx
 			if strings.HasPrefix(l, "!") {
@@ -461,6 +483,7 @@ func (a *app) form(title string, info []string, fs []field, start string) bool {
 			a.solid(x, y+i, fit(" "+r.label, col)+fit(value, w-col), fg, bg)
 			a.tip(x, y+i, w, f.help)
 		}
+		a.keepOut = rect{x - 2, y - len(info) - 2, w + 4, len(info) + len(rows) + 6}
 		fieldTop := y
 		hx := a.solid(x, y+len(rows)+1, "Pfeile/Klick ändern   ", colDim, colDlg)
 		ez, sz := a.hintBar(hx, y+len(rows)+1, start)
@@ -556,7 +579,7 @@ func (a *app) list(title, hint string, items []string, sel int, key func(*tcl.Ev
 		a.draw()
 		rows := max(min(len(items), a.h-6), 1)
 		top = clamp(top, sel-rows+1, max(sel, 0))
-		x, y, iw := a.box(title, w+4, rows+3, colDlg)
+		x, y, iw := a.boxTips(title, w+4, rows+3, colDlg)
 		for i := range rows {
 			if top+i >= len(items) {
 				break
@@ -566,7 +589,9 @@ func (a *app) list(title, hint string, items []string, sel int, key func(*tcl.Ev
 				fg, bg = colBlack, colTitle
 			}
 			a.solid(x, y+i, fit(items[top+i], iw), fg, bg)
+			a.tip(x, y+i, iw, listHelp(title, items[top+i]))
 		}
+		a.keepOut = rect{x - 2, y - 1, iw + 4, rows + 3}
 		a.solid(x, y+rows, fit(hint, iw), colDim, colDlg)
 		n := len(items)
 		switch ev := a.next().(type) {
@@ -636,7 +661,12 @@ func (a *app) drawTip() {
 	}
 	for _, r := range a.regions {
 		if a.mouseY == r.y && a.mouseX >= r.x && a.mouseX < r.x+r.w {
-			a.drawBubble(a.mouseX, a.mouseY, r.text)
+			if a.keepOut.w > 0 {
+				l, b := bubbleBeside(a.w, a.h, a.keepOut, a.mouseY, r.text)
+				a.bubble(l, b)
+			} else {
+				a.drawBubble(a.mouseX, a.mouseY, r.text)
+			}
 			a.tipShown = true
 			return
 		}
@@ -646,18 +676,8 @@ func (a *app) drawTip() {
 // drawBubble malt eine kleine Sprechblase nahe (mx,my).
 func (a *app) drawBubble(mx, my int, text string) {
 	wrapW := min(max(a.w/2, 24), 52)
-	var lines []string
-	for _, para := range strings.Split(text, "\n") {
-		for _, l := range strings.Split(runewidth.Wrap(para, wrapW), "\n") {
-			lines = append(lines, l)
-		}
-	}
-	w := 0
-	for _, l := range lines {
-		w = max(w, runewidth.StringWidth(l))
-	}
-	w += 4
-	h := len(lines) + 2
+	lines, size := bubbleWrap(text, wrapW+4)
+	w, h := size.w, size.h
 	x := mx + 2
 	if x+w > a.w {
 		x = max(a.w-w, 0)
@@ -666,6 +686,11 @@ func (a *app) drawBubble(mx, my int, text string) {
 	if y+h > a.h-1 {
 		y = max(my-h, 0)
 	}
+	a.bubble(lines, rect{x, y, w, h})
+}
+
+func (a *app) bubble(lines []string, b rect) {
+	x, y, w, h := b.x, b.y, b.w, b.h
 	for r := 0; r < h; r++ {
 		l, m, rr := "║", " ", "║"
 		if r == 0 {
@@ -675,8 +700,12 @@ func (a *app) drawBubble(mx, my int, text string) {
 		}
 		a.solid(x, y+r, l+strings.Repeat(m, w-2)+rr, colMark, colDlg)
 	}
+	c := colDlgTx
 	for i, l := range lines {
-		a.solid(x+2, y+1+i, l, colDlgTx, colDlg)
+		if strings.HasPrefix(l, "⚠") { // die Folgen, bis zum Ende
+			c = colMark
+		}
+		a.solid(x+2, y+1+i, l, c, colDlg)
 	}
 }
 

@@ -42,7 +42,7 @@ func TestSortJob(t *testing.T) {
 		sortPut(t, d+"/A/Thumbs.db", "t")
 	}
 	job := func(src, dst string) *sortJob {
-		return &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels}
+		return &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels, cat: catNone}
 	}
 	run := func(j *sortJob) sortFound {
 		p, f, err := j.plan(no, quiet)
@@ -68,7 +68,7 @@ func TestSortJob(t *testing.T) {
 	if g := sortTree(t, src); !slices.Equal(g, rest) {
 		t.Error("Rest", g)
 	}
-	if f.same != 1 || f.numbered != 1 || f.other != 1 {
+	if f.same != 1 || f.numbered != 1 || f.other != 0 || f.system != 2 {
 		t.Errorf("%+v", f)
 	}
 	if exists(src+"/B") || exists(src+"/C/tief") || !exists(src+"/A") {
@@ -107,12 +107,12 @@ func TestSortJob(t *testing.T) {
 
 	// Ohne Datum, mit unbekannten Dateien.
 	src, dst = t.TempDir(), t.TempDir()
-	sortPut(t, src+"/x.dll", "x")
+	sortPut(t, src+"/x.sav", "x")
 	old := time.Date(1980, 1, 1, 0, 0, 0, 0, time.Local)
-	os.Chtimes(src+"/x.dll", old, old)
+	os.Chtimes(src+"/x.sav", old, old)
 	j := job(src, dst)
 	j.other = true
-	if f = run(j); f.undated != 1 || !exists(dst+"/Sonstiges/Ohne Datum/x.dll") {
+	if f = run(j); f.undated != 1 || !exists(dst+"/Sonstiges/Ohne Datum/x.sav") {
 		t.Errorf("%+v %v", f, sortTree(t, dst))
 	}
 
@@ -151,7 +151,7 @@ func TestSortSame(t *testing.T) {
 		} else {
 			os.Chtimes(dst+old, m.AddDate(1, 0, 0), m.AddDate(1, 0, 0))
 		}
-		j := &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels, same: c.rule}
+		j := &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels, cat: catNone, same: c.rule}
 		p, _, err := j.plan(no, quiet)
 		if err != nil {
 			t.Fatal(err)
@@ -167,7 +167,7 @@ func TestSortSame(t *testing.T) {
 	src := t.TempDir()
 	sortPut(t, src+"/a/film.mp4", "eins")
 	sortPut(t, src+old, "zwei")
-	j := &sortJob{src: []source{{path: src}}, target: src, levels: kindPresets[1].levels, same: sameOver}
+	j := &sortJob{src: []source{{path: src}}, target: src, levels: kindPresets[1].levels, cat: catNone, same: sameOver}
 	p, _, _ := j.plan(no, quiet)
 	moveSorted(p, j.src, no, quiet)
 	if g := sortTree(t, src); len(g) != 2 {
@@ -249,7 +249,7 @@ func TestSortAdd(t *testing.T) {
 		sortPut(t, src+"/film.mp4", x)
 		sortPut(t, src+"/lied.mp3", id3("Rock", x))
 		sortPut(t, src+"/ohne.mp3", x)
-		j := &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels, music: []string{"genre", "kuenstler"}, same: sameOver, taken: a.sortPending()}
+		j := &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels, cat: catNone, music: []string{"genre", "kuenstler"}, same: sameOver, taken: a.sortPending()}
 		p, _, err := j.plan(no, quiet)
 		if err != nil {
 			t.Fatal(err)
@@ -282,7 +282,7 @@ func TestSortTwiceCopy(t *testing.T) {
 		src := t.TempDir()
 		sortPut(t, src+"/film.mp4", x)
 		sortPut(t, src+"/"+x+".mp4", x+x)
-		j := &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels}
+		j := &sortJob{src: []source{{path: src}}, target: dst, levels: kindPresets[1].levels, cat: catNone}
 		p, _, err := j.plan(func() bool { return false }, func(string) {})
 		if err != nil {
 			t.Fatal(err)

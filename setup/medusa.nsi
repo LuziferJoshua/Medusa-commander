@@ -22,6 +22,8 @@ SetCompressor /SOLID lzma
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!include "Sections.nsh"
 !define MUI_ICON "assets\medusa.ico"
 !define MUI_UNICON "assets\medusa.ico"
 !define MUI_ABORTWARNING
@@ -29,6 +31,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckExisting
 !insertmacro MUI_PAGE_DIRECTORY
+!define MUI_COMPONENTSPAGE_TEXT_TOP "$(TOP_TEXT)"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
@@ -39,6 +42,8 @@ SetCompressor /SOLID lzma
 
 !insertmacro MUI_LANGUAGE "German"
 !insertmacro MUI_LANGUAGE "English"
+LangString TOP_TEXT ${LANG_GERMAN} "Wähle aus, was eingerichtet werden soll. Zeige mit der Maus auf eine Zeile, dann steht daneben, was sie bewirkt."
+LangString TOP_TEXT ${LANG_ENGLISH} "Choose what to set up. Point at a line with the mouse to see what it does."
 
 ; Angaben unter Eigenschaften › Details der Setup-Datei
 VIProductVersion "2.0.0.0"
@@ -130,7 +135,7 @@ FunctionEnd
 !insertmacro STOPPROCS "un."
 
 ; ---------------------------------------------------------------- Installieren
-Section "Medusa Commander (erforderlich)" SecMain
+Section "Medusa Commander" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   Call StopInstProcs
@@ -179,36 +184,57 @@ Section "Medusa Commander (erforderlich)" SecMain
   WriteUninstaller "$INSTDIR\uninstall.exe"
 SectionEnd
 
-Section "Desktop-Verknüpfung" SecDesk
+Section "Desktop-Symbol" SecDesk
   CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\medusa.ico"
 SectionEnd
 
-Section "Mit Windows starten (Infobereich/Tray)" SecAuto
+Section "Mit Windows starten" SecAuto
   ExecWait '"$INSTDIR\${EXE}" --register-autostart'
 SectionEnd
 
-Section "Explorer-Rechtsklick-Einträge (Medusa)" SecCtx
+Section "Explorer-Rechtsklick" SecCtx
   ExecWait '"$INSTDIR\${EXE}" --register-explorer'
 SectionEnd
 
 !ifndef SLOW
-Section /o "Windows-Defender-Ausnahme setzen (schneller beim Kopieren)" SecDef
+Section /o "Defender-Ausnahme" SecDef
   nsExec::Exec '${PS} "Add-MpPreference -ExclusionPath $\'$INSTDIR$\'"'
   Pop $0
 SectionEnd
 !endif
 
+!ifndef SLOW
+; Wer die Defender-Ausnahme ankreuzt, bekommt einmal die Folgen genau erklärt.
+LangString ASK_Def ${LANG_GERMAN} "Defender-Ausnahme wirklich setzen?$\n$\nWas sie tut:$\nWindows-Defender prüft den Ordner, in dem Medusa installiert ist, nicht mehr. Medusa startet dann etwas schneller.$\n$\nWas passieren kann:$\n•  Legt ein Schadprogramm eine Datei genau in diesen Ordner, meldet Defender sie nicht.$\n•  Nichts anderes in diesem Ordner speichern, vor allem keine Downloads.$\n$\nAlle anderen Ordner prüft Defender weiter. Fürs Kopieren gibt es einen eigenen Schalter im Programm (Medusa-Menü, Windows-Defender beschleunigen). Beim Deinstallieren wird die Ausnahme wieder entfernt.$\n$\nNein = Defender prüft alles wie bisher (empfohlen)."
+LangString ASK_Def ${LANG_ENGLISH} "Really add the Defender exclusion?$\n$\nWhat it does:$\nWindows Defender no longer scans the folder Medusa is installed in.$\n$\nWhat can happen:$\n•  If malware puts a file into exactly this folder, Defender will not report it.$\n•  Do not save anything else there, especially no downloads.$\n$\nDefender still scans all other folders. Uninstalling removes the exclusion.$\n$\nNo = Defender scans everything as before (recommended)."
+Var DefAsked
+Function .onSelChange
+  ${If} ${SectionIsSelected} ${SecDef}
+    ${If} $DefAsked == ""
+      StrCpy $DefAsked 1
+      MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$(ASK_Def)" IDYES defyes
+        !insertmacro UnselectSection ${SecDef}
+        StrCpy $DefAsked ""
+      defyes:
+    ${EndIf}
+  ${Else}
+    StrCpy $DefAsked ""
+  ${EndIf}
+FunctionEnd
+!endif
+
 ; Beschreibungen der Komponenten
-LangString DESC_Main ${LANG_GERMAN} "Das Programm, adb (platform-tools) und die Dokumentation."
-LangString DESC_Desk ${LANG_GERMAN} "Eine Verknüpfung auf dem Desktop anlegen."
-LangString DESC_Auto ${LANG_GERMAN} "Medusa startet mit Windows (als Administrator, ohne Nachfrage) und liegt im Infobereich."
-LangString DESC_Ctx  ${LANG_GERMAN} "Rechtsklick auf Ordner/Laufwerke: Medusa › Kopieren/Orchestrieren."
-LangString DESC_Def  ${LANG_GERMAN} "Programmordner als Defender-Ausnahme eintragen (schneller). Nur für eigene, vertraute Dateien – bei fremden Dateien aus lassen."
-LangString DESC_Main ${LANG_ENGLISH} "The program, adb (platform-tools) and the documentation."
-LangString DESC_Desk ${LANG_ENGLISH} "Create a shortcut on the desktop."
-LangString DESC_Auto ${LANG_ENGLISH} "Start Medusa with Windows (system tray)."
-LangString DESC_Ctx  ${LANG_ENGLISH} "Explorer right-click: Medusa > Copy / Orchestrate."
-LangString DESC_Def  ${LANG_ENGLISH} "Add the program folder as a Defender exclusion (faster). Only for files you trust – leave off for unknown files."
+; (der Platz daneben fasst etwa 11 Zeilen mit 24 Zeichen)
+LangString DESC_Main ${LANG_GERMAN} "Das Programm, Googles adb für Handys und die Anleitung. Wird immer installiert. Deine Einstellungen bleiben erhalten."
+LangString DESC_Desk ${LANG_GERMAN} "Legt ein Symbol auf den Desktop. Ohne findest du Medusa im Startmenü."
+LangString DESC_Auto ${LANG_GERMAN} "Medusa wartet unten rechts neben der Uhr und erkennt Handys sofort. Auswirkung: läuft ständig mit Administratorrechten. Abschalten: Rechtsklick auf das Symbol neben der Uhr."
+LangString DESC_Ctx  ${LANG_GERMAN} "Rechtsklick auf Ordner und Laufwerke zeigt Medusa zum Kopieren. Abschalten: Rechtsklick auf das Symbol neben der Uhr."
+LangString DESC_Def  ${LANG_GERMAN} "Windows-Defender prüft den Programmordner von Medusa nicht mehr. ACHTUNG: Ein Schadprogramm darin fiele nicht auf. Im Zweifel aus lassen."
+LangString DESC_Main ${LANG_ENGLISH} "The program, Google's adb for phones and the documentation. Always installed. Your settings are kept."
+LangString DESC_Desk ${LANG_ENGLISH} "Puts an icon on the desktop. Without it, Medusa is in the start menu."
+LangString DESC_Auto ${LANG_ENGLISH} "Medusa waits next to the clock and detects phones at once. Effect: always runs with administrator rights. Switch off: right-click the icon next to the clock."
+LangString DESC_Ctx  ${LANG_ENGLISH} "Right-clicking folders and drives shows Medusa for copying. Switch off: right-click the icon next to the clock."
+LangString DESC_Def  ${LANG_ENGLISH} "Windows Defender no longer scans Medusa's program folder. WARNING: malware in it would go unnoticed. If in doubt, leave it off."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_Main)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} $(DESC_Desk)

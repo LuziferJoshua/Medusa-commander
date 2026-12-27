@@ -63,7 +63,9 @@ Viele große Festplatten, vor allem SMR-Modelle, schreiben nur so lange schnell,
 - **Nach Zeit:** nach Jahr, auf Wunsch auch nach Monat und Tag.
 - **Nach Art und Herkunft:** Bilder, Videos, Audio, Dokumente, PDFs und Archive, dazu Kamera, Screenshots, WhatsApp, Telegram, Signal, Instagram, Downloads und mehr.
 - **Musik nach Tags:** Genre, Künstler, Album.
-- **Ohne Doppelte:** Was am Ziel schon gleich vorhanden ist, wird übersprungen. Eine eigene Suche findet Duplikate auch zwischen mehreren Datenquellen.
+- **WhatsApp & Co. extra:** Auf Wunsch bekommt jeder Messenger einen eigenen Ordner mit Bildern, Videos und Sprachnachrichten.
+- **Aufgeräumt:** Kleine Bilder, Videos und Töne kommen in eigene Ordner. Systemdateien, Programm- und Projektordner bleiben liegen.
+- **Ohne Doppelte:** Was am Ziel schon gleich vorhanden ist, wird übersprungen. Eine eigene Suche findet Duplikate auch auf ganzen Laufwerken und zwischen mehreren Datenquellen.
 
 ## Für nostalgische Freunde des DOS Norton Commander
 

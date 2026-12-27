@@ -98,6 +98,7 @@ type job struct {
 	bytesOK   atomic.Int64 // Größe der fertigen Dateien
 	cancelled atomic.Bool
 	finished  chan struct{}
+	eta       jobEta
 
 	stall                               atomic.Bool // Workers sollen die laufende Datei abbrechen
 	stalling                            bool        // gerade ein Hänger-Neustart (mu)
