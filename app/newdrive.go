@@ -16,6 +16,7 @@ func (a *app) watchDrives() {
 	for _, d := range listDrives() {
 		seen[d.root] = true // Startzustand: vorhandene Laufwerke nicht abfragen
 	}
+	awakeApply(quietDrives())
 	n := 0
 	phones := plugWatch{}
 	var copied time.Time
@@ -67,6 +68,7 @@ func (a *app) watchDrives() {
 		// Hat sich die Geräteliste geändert (z. B. ein Handy asynchron erkannt),
 		// die Ansicht auffrischen, damit es sofort erscheint/verschwindet.
 		if changed {
+			go awakeApply(cur)
 			a.queueDevRefresh()
 		}
 	}

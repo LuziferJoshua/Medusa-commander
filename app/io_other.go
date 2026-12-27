@@ -265,6 +265,8 @@ func writable(path string) bool {
 	return err == nil && st.Mode()&0o200 != 0
 }
 
+func awakeRaw(string, int) (time.Duration, bool) { return 0, false }
+
 func backgroundIO() {}
 func foregroundIO() {}
 

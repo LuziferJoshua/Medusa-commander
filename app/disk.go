@@ -305,6 +305,7 @@ type config struct {
 	RunHold      int                  // Lauftext: Halt am Anfang in Zehntelsekunden (0 = 8)
 	RunStep      int                  // Lauftext: Schrittweite, Nummer in runSteps
 	KeepMark     bool                 // Download-Markierung beim Öffnen NICHT entfernen
+	DiskAwake    map[string]int       // Festplatten im Leerlauf wach halten: awakeSpin oder awakeHeads
 	AutoRights   bool                 // fehlende Leserechte ohne Nachfrage freischalten
 	NetPaths     []netPath            // gemerkte Netzwerkpfade (ohne Kennwörter)
 	NoIndex      bool                 // Laufwerke NICHT im Hintergrund vorab durchsuchen

@@ -179,6 +179,7 @@ func Run(s tcl.Screen) {
 	instance = a
 	a.work = a.cfg.Work
 	go a.runQueue()
+	a.setAwake()
 	go a.watchDrives()
 	go a.watchMtpDriver()
 	go watchAdbPrio()
@@ -1625,6 +1626,7 @@ func (a *app) medusaItems() []item {
 		{"Vorschau für Audiodateien: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoAudioPrev] + " – umschalten", "", func() { a.cfg.NoAudioPrev = !a.cfg.NoAudioPrev; a.cfg.save() }},
 		{"Videovorschau mit Ton: " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoVideoSound] + " – umschalten", "", a.toggleSound},
 		{"Laufwerke vorab durchsuchen (★ Bilder …): " + map[bool]string{false: "an", true: "aus"}[a.cfg.NoIndex] + " – umschalten", "", a.toggleIndex},
+		{"Festplatten im Leerlauf: Drehzahl und Köpfe ...", "", a.awakeMenu},
 		{"Windows-Defender beschleunigen ...", "", a.defenderSetup},
 		{"Windows-Defender testen ...", "", a.defenderTest},
 		{"Leserechte prüfen und freischalten ...", "", a.rightsCheck},
