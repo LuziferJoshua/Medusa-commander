@@ -37,12 +37,13 @@ func TestAIWatch(t *testing.T) {
 	now := time.Now()
 	cpu := map[uint32]time.Duration{}
 	var w aiWatch
+	mem := map[uint32]uint64{5: 3 << 30} // darin liegt das Modell
 	step := func(what string, secs int, l []procInfo, gpu map[uint32]uint64, want string) {
 		t.Helper()
 		got := ""
 		for range secs {
 			now = now.Add(time.Second)
-			got = w.add(now, l, aiSee{func(uint32) uint64 { return 0 }, func(p uint32) time.Duration { return cpu[p] }, gpu, nil}, 99)
+			got = w.add(now, l, aiSee{func(p uint32) uint64 { return mem[p] }, func(p uint32) time.Duration { return cpu[p] }, gpu, nil, nil}, 99)
 		}
 		if got != want {
 			t.Errorf("%s: %q statt %q", what, got, want)
@@ -67,7 +68,7 @@ func TestAIWatch(t *testing.T) {
 	step("Grafikspeicher springt", 1, py, map[uint32]uint64{7: 4 << 30}, "python")
 	step("bleibt belegt, zwischendurch nicht gemessen", 60, py, nil, "python")
 	step("frei", 12, py, map[uint32]uint64{7: 100 << 20}, "")
-	if g := aiFind([]procInfo{{7, 1, "LM Studio.exe"}}, aiSee{func(uint32) uint64 { return 0 }, nil, map[uint32]uint64{7: 1 << 30}, nil}); g != "LM Studio" {
+	if g := aiFind([]procInfo{{7, 1, "LM Studio.exe"}}, aiSee{func(uint32) uint64 { return 0 }, nil, map[uint32]uint64{7: 1 << 30}, nil, nil}); g != "LM Studio" {
 		t.Error("LM Studio am Grafikspeicher", g)
 	}
 }
@@ -187,5 +188,42 @@ func TestAIFresh(t *testing.T) {
 	t0 := time.Now()
 	if l := aiPause(last); len(l) != 2 || time.Since(t0) > 350*time.Millisecond {
 		t.Error(l, time.Since(t0))
+	}
+}
+
+// Ollama sieht immer wieder etwas nach, ohne ein Modell zu laden: höchstens zwei Fehlalarme,
+// danach läuft der Hintergrund. Kommt wirklich ein Modell, zählt es sofort.
+func TestAiFalseAlarm(t *testing.T) {
+	now, w := time.Now(), aiWatch{}
+	const mb = 1 << 20
+	mem := map[uint32]uint64{10: 60 * mb, 11: 90 * mb}
+	var cpu time.Duration
+	see := aiSee{mem: func(p uint32) uint64 { return mem[p] }, cpu: func(p uint32) time.Duration { return cpu }, gpu: map[uint32]uint64{}}
+	serve := []procInfo{{10, 1, "ollama.exe"}}
+	still := 0
+	for i := range 20 * 120 { // 20 Minuten, alle 10 s etwas Rechenzeit
+		if now = now.Add(500 * time.Millisecond); i%20 == 0 {
+			cpu += 400 * time.Millisecond
+		}
+		if w.add(now, serve, see, 99) != "" {
+			still++
+		}
+	}
+	if still > 140 {
+		t.Errorf("stand %d s ohne Modell", still/2)
+	}
+	kid := append(serve, procInfo{11, 10, "ollama.exe"})
+	if w.add(now.Add(time.Second), kid, see, 99) != "Ollama" {
+		t.Error("Laden nicht sofort bemerkt")
+	}
+	for i := range 160 { // der Hilfsprozess bleibt ohne Modell liegen
+		w.add(now.Add(time.Duration(i+3)*500*time.Millisecond), kid, see, 99)
+	}
+	if now = now.Add(82 * time.Second); w.add(now, kid, see, 99) != "" {
+		t.Error("leerer Hilfsprozess hält den Hintergrund an")
+	}
+	mem[11] = 3000 * mb
+	if w.add(now.Add(time.Second), kid, see, 99) != "Ollama" {
+		t.Error("geladenes Modell nicht bemerkt")
 	}
 }

@@ -29,6 +29,9 @@ const (
 	aiBig   = 2 << 30                // ab so viel Arbeitsspeicher ist ein Modell geladen
 	aiGPU   = 600 << 20              // ab so viel Grafikspeicher ebenso
 	aiJump  = 1 << 30                // so viel Grafikspeicher auf einmal nimmt sonst nur ein Spiel
+	aiReal  = 400 << 20              // darunter hat ein Hilfsprozess kein Sprachmodell geladen
+	aiIdle  = time.Minute            // so lange darf er dafür brauchen
+	aiDoubt = 30 * time.Minute       // nach zwei Fehlalarmen zählen nur noch geladene Modelle
 	aiCPU   = 0.25                   // so viel eines Kerns: Ollama tut etwas
 )
 
@@ -58,6 +61,8 @@ type aiSee struct {
 	cpu func(pid uint32) time.Duration // bisherige Rechenzeit
 	gpu map[uint32]uint64              // Grafikspeicher auf der Karte, auf der Medusa läuft, nil = gerade nicht gemessen
 	far map[uint32]uint64              // auf allen anderen Karten
+
+	idle map[uint32]bool // Hilfsprozesse von Ollama, die schon länger kein Modell geladen haben
 }
 
 // aiFind: das Programm, in dem gerade ein Sprachmodell geladen ist, "" = keines.
@@ -74,7 +79,7 @@ func aiFind(l []procInfo, see aiSee) string {
 		}
 		n := strings.ToLower(p.name)
 		// Ollama wartet immer im Hintergrund. Erst fürs Modell startet es sich selbst noch einmal.
-		if ollama[p.pid] && (ollama[p.parent] && p.pid != p.parent || see.gpu[p.pid] >= aiGPU) {
+		if ollama[p.pid] && (ollama[p.parent] && p.pid != p.parent && !see.idle[p.pid] || see.gpu[p.pid] >= aiGPU) {
 			return "Ollama"
 		}
 		for _, r := range aiRunners {
@@ -95,8 +100,11 @@ type aiWatch struct {
 	ollama map[uint32]time.Duration // ollama.exe → Rechenzeit
 	gpu    map[uint32]uint64
 	far    map[uint32]uint64
-	big    map[uint32]string // hat auf einmal viel Grafikspeicher genommen und behält ihn
-	hint   time.Time         // bis dahin gilt das letzte Anzeichen
+	big    map[uint32]string    // hat auf einmal viel Grafikspeicher genommen und behält ihn
+	hint   time.Time            // bis dahin gilt das letzte Anzeichen
+	doubt  time.Time            // bis dahin zählen Anzeichen nicht: Die letzten waren Fehlalarme
+	fails  int                  // so viele hintereinander
+	full   map[uint32]time.Time // ollama.exe → zuletzt mit Modell gesehen, anfangs der Start
 	name   string
 	llm    bool // ein bekanntes KI-Programm, sonst nur eines mit viel Grafikspeicher
 	seen   time.Time
@@ -107,6 +115,19 @@ func (w *aiWatch) add(now time.Time, l []procInfo, see aiSee, me uint32) string 
 	if see.gpu == nil {
 		see.gpu, see.far = w.gpu, w.far
 	}
+	full := map[uint32]time.Time{}
+	see.idle = map[uint32]bool{}
+	for _, p := range l {
+		if !strings.EqualFold(p.name, "ollama.exe") {
+			continue
+		}
+		t, known := w.full[p.pid]
+		if !known || see.gpu == nil || see.gpu[p.pid]+see.far[p.pid] >= aiReal || see.mem(p.pid) >= aiReal {
+			t = now
+		}
+		full[p.pid], see.idle[p.pid] = t, now.Sub(t) >= aiIdle
+	}
+	w.full = full
 	name := aiFind(l, see)
 	cpu, big := map[uint32]time.Duration{}, map[uint32]string{}
 	var used time.Duration
@@ -126,14 +147,19 @@ func (w *aiWatch) add(now time.Time, l []procInfo, see aiSee, me uint32) string 
 			}
 		}
 	}
-	if gap := now.Sub(w.at); !w.at.IsZero() && gap < time.Minute && (fresh || float64(used) >= aiCPU*float64(gap)) {
+	if gap := now.Sub(w.at); !w.at.IsZero() && gap < time.Minute && w.hint.IsZero() && !now.Before(w.doubt) && (fresh || float64(used) >= aiCPU*float64(gap)) {
 		w.hint = now.Add(aiHint)
 	}
 	w.at, w.ollama, w.gpu, w.far, w.big = now, cpu, see.gpu, see.far, big
 	if name != "" {
-		w.hint = time.Time{} // hat sich bestätigt
+		w.hint, w.doubt, w.fails = time.Time{}, time.Time{}, 0 // hat sich bestätigt
 	} else if now.Before(w.hint) {
 		name = "Ollama"
+	} else if !w.hint.IsZero() { // es kam kein Modell: Ollama hat nur etwas nachgesehen
+		w.hint = time.Time{}
+		if w.fails++; w.fails >= 2 {
+			w.doubt = now.Add(aiDoubt)
+		}
 	}
 	llm := name != ""
 	if name == "" && len(big) > 0 {

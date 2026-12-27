@@ -34,6 +34,10 @@ BETA – BITTE TESTEN UND BERICHTEN
   (absturz-log.txt, mtp-log.txt). Vor dem Hochladen bitte ansehen: Sie
   können Datei- und Gerätenamen enthalten.
 
+BEDIENUNGSANLEITUNG
+  Als PDF mit Bildern und klickbarem Inhalt: Startmenü, Ordner Medusa
+  Commander, „Bedienungsanleitung“.
+
 SCHNELLSTART
   1. Setup ausführen, danach Medusa Commander starten.
   2. Beim ersten Start fragt Medusa, ob es die Laufwerke einmalig

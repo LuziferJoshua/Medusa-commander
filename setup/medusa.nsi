@@ -148,6 +148,7 @@ Section "Medusa Commander" SecMain
 !endif
   File "${EXE}"
   File "LIESMICH.txt"
+  File "Medusa-Anleitung.pdf"
   File "Daten-von-defekten-Geraeten-retten.txt"
   File "LICENSE"
   File "LIZENZEN-Bausteine.txt"
@@ -170,6 +171,7 @@ Section "Medusa Commander" SecMain
 
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\medusa.ico"
+  CreateShortcut "$SMPROGRAMS\${APP}\Bedienungsanleitung.lnk" "$INSTDIR\Medusa-Anleitung.pdf"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP} deinstallieren.lnk" "$INSTDIR\uninstall.exe"
 
   WriteRegStr HKLM "${UNINST}" "DisplayName" "${APP} ${VER}"
@@ -275,6 +277,7 @@ Section "Uninstall"
   RMDir /r /REBOOTOK "$INSTDIR\platform-tools"
   Delete /REBOOTOK "$INSTDIR\${EXE}"
   Delete "$INSTDIR\LIESMICH.txt"
+  Delete "$INSTDIR\Medusa-Anleitung.pdf"
   Delete "$INSTDIR\Daten-von-defekten-Geraeten-retten.txt"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\LIZENZEN-Bausteine.txt"
