@@ -40,6 +40,19 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "German"
 !insertmacro MUI_LANGUAGE "English"
 
+; Angaben unter Eigenschaften › Details der Setup-Datei
+VIProductVersion "2.0.0.0"
+!macro VI LANG
+  VIAddVersionKey /LANG=${LANG} "ProductName" "${APP}"
+  VIAddVersionKey /LANG=${LANG} "FileDescription" "${APP} ${VER} Setup"
+  VIAddVersionKey /LANG=${LANG} "CompanyName" "${PUB}"
+  VIAddVersionKey /LANG=${LANG} "LegalCopyright" "© 2026 ${PUB}, MIT-Lizenz"
+  VIAddVersionKey /LANG=${LANG} "FileVersion" "2.0.0.0"
+  VIAddVersionKey /LANG=${LANG} "ProductVersion" "${VER} (Stand ${BUILD})"
+!macroend
+!insertmacro VI ${LANG_GERMAN}
+!insertmacro VI ${LANG_ENGLISH}
+
 ; ------------------------------------------- Vorhandene Installation prüfen
 ; Läuft nach der Ordnerauswahl:
 ;  - Programm im Ordner vorhanden -> Version/Stand zeigen und fragen, ob die
