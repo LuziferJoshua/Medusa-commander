@@ -1268,6 +1268,8 @@ func (a *app) mtpCopyOnce(title, dev string, src []source, whole bool, jobs []mt
 	defer guard()
 	rest := a.awakeCopying(dirs...)
 	defer rest()
+	power := a.powerCopy(nil, dirs)
+	defer power()
 	r := newMtpRun(title, dev)
 	r.cpu = startCPU(r.cpuAt)
 	defer r.cpu.close()
@@ -1362,6 +1364,7 @@ func (a *app) mtpCopyOnce(title, dev string, src []source, whole bool, jobs []mt
 	extra += a.sortCopied(r) + a.emptyDirs(r, jobs[0].dst)
 	guard() // vor der Abschlussmeldung: Die kann lange offen stehen
 	rest()
+	extra += power()
 	took := a.runDone(r, phoneKey(dev), mtpNow(dev), jobs[0].tune, err == nil)
 	mtpForget(dev)
 	a.applyMtpFresh()

@@ -88,7 +88,7 @@ var menuHelps = map[string]string{
 	"Windows-Defender beschleunigen ...":                   "Der Defender prüft dann beim Kopieren mit Medusa nicht jede Datei mit, das macht große Kopien schneller.\n⚠ Schadprogramme fallen beim Kopieren dann nicht auf. Nur für eigene Dateien, bei fremden bitte aus lassen.",
 	"Windows-Defender testen ...":                          "Misst etwa eine Minute lang, wie stark der Defender beim Kopieren bremst und ob die Ausnahme wirkt.",
 	"Leserechte prüfen und freischalten ...":               "Sucht Dateien, die du nicht öffnen darfst, etwa von einem alten PC, und bietet an, sie freizuschalten.\n⚠ Eingetragene Rechte nimmt Medusa später nicht zurück. Windows- und Programmordner bleiben unberührt.",
-	"Laufwerk anzeigen":                                    "Zeigt Modell, Art und Zustand der Platte und ob sie beim Schreiben einbrechen kann (SMR).",
+	"Laufwerk anzeigen":                                    "Zeigt Modell, Art und Zustand der Platte, ob sie gerade wach ist oder die Köpfe geparkt hat (nur als Administrator) und ob sie beim Schreiben einbrechen kann (SMR).",
 	"Duplikate finden (Datenquellen vergleichen) ...":      "Sucht doppelte Dateien. Erst nach gleicher Größe, dann wird der Inhalt verglichen. Du entscheidest, was gelöscht wird, und alles kommt nur in den Papierkorb.",
 	"Geschwindigkeit hochrechnen (Explorer-Vergleich) ...": "Schätzt aus dem Autotest, wie lange eine Kopie mit Medusa und mit dem Windows-Explorer dauert.",
 

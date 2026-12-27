@@ -99,6 +99,7 @@ func (a *app) runQueue() {
 		t.j = j
 		a.jobsMu.Unlock()
 		stop := keepAwake()
+		j.power = watchPower(sourcePaths(t.src), []string{t.dst}, j.event, j.finished)
 		go j.run()
 		tick := time.NewTicker(500 * time.Millisecond)
 		for running := true; running; {

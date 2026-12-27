@@ -1,11 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -28,6 +31,7 @@ type diskInfo struct {
 	healthNote string
 	bytes      int64 // Gesamtgröße
 	ram        bool  // liegt im Arbeitsspeicher
+	seek       bool  // SATA, und Windows meldet: Die Platte nennt eine Drehzahl
 }
 
 const (
@@ -52,9 +56,28 @@ func (d diskInfo) healthWord() string {
 // media benennt die Bauart des Laufwerks.
 // modelIsHDD erkennt mechanische Platten am Modellnamen (robust gegen falsche
 // Rotations-Infos, z. B. durch alte USB-Treiberreste).
+// modelIsSSD: Der Name verrät eine SSD. Auch Hersteller von Festplatten bauen welche, mit
+// ähnlichen Namen.
+func modelIsSSD(model string) bool {
+	return ssdName.MatchString(strings.ToUpper(strings.TrimSpace(model)))
+}
+
+var ssdName = regexp.MustCompile(`SSD|NVME|^(WDC )?WDS\d|THNS|TRANSMEMORY|EXCERIA|TOSHIBA.(TR\d|Q300|Q SERIES|KSG|KHK|KXG|VT180|VX500)|^ST\d+(HM|FM|FN|FP)\d|^(HGST )?HUS[A-Z]`)
+
+// hddName: vollständige Typnummern von Festplatten. Anders als modelIsHDD lässt das keinen
+// Zweifel, auch wenn eine Messung schnell aussieht, weil ein Cache geantwortet hat.
+var hddName = regexp.MustCompile(`^((HGST|HITACHI|WDC|TOSHIBA|SEAGATE)[ -])?(ST\d{3,}[A-Z]{2}\d|WD\d+[A-Z]{3}|H[DTU][SAH]\d|HDW[A-Z]|DT01|M[GQDN]\d\d)`)
+
+func (d diskInfo) surelyHDD() bool {
+	if modelIsSSD(d.model) || d.bus == "NVMe" {
+		return false
+	}
+	return hddName.MatchString(strings.ToUpper(strings.TrimSpace(d.model))) || d.seek && measOf(d.key).read < rateSSD
+}
+
 func modelIsHDD(model string) bool {
 	m := strings.ToUpper(strings.TrimSpace(model))
-	if m == "" || strings.Contains(m, "SSD") || strings.Contains(m, "NVME") {
+	if m == "" || modelIsSSD(m) {
 		return false
 	}
 	digit := func(s string) bool { return len(s) > 0 && s[0] >= '0' && s[0] <= '9' }
@@ -84,6 +107,14 @@ func (d diskInfo) nvme() bool {
 	}
 	return strings.Contains(strings.ToUpper(d.model), "NVME") || d.bus == "USB" && m.read > 650e6 ||
 		d.bus == "RAID" && m.read > 2500e6 // darunter könnten es mehrere SATA-SSDs im Verbund sein
+}
+
+// ramSpeed: So schnell ist nur Arbeitsspeicher, auch wenn sich das Laufwerk bei Windows als
+// gewöhnliche Platte meldet. SATA endet bei rund 560 MB/s, und eine NVMe-SSD, die ein
+// Treiber versteckt, braucht für einen Sprung ein Mehrfaches.
+func (d diskInfo) ramSpeed() bool {
+	m := measOf(d.key)
+	return d.bus != "NVMe" && d.bus != "USB" && d.bus != "RAID" && m.read > 1500e6 && m.jump > 0 && m.jump <= 0.025
 }
 
 // connText: womit das Laufwerk angeschlossen ist.
@@ -148,6 +179,10 @@ func (d diskInfo) media() string {
 	switch {
 	case d.ram:
 		return ramDisk
+	case d.surelyHDD():
+		return "HDD"
+	case d.ramSpeed():
+		return ramDisk
 	case d.nvme():
 		return "SSD NVMe"
 	case d.bus == "SATA" && !d.rotating && strings.Contains(strings.ToUpper(d.model), "SSD"):
@@ -156,7 +191,7 @@ func (d diskInfo) media() string {
 		return measOf(d.key).kind()
 	case d.rotating:
 		return "HDD"
-	case d.bytes >= 3<<40 && d.bus != "NVMe":
+	case d.bytes >= 3<<40 && d.bus != "NVMe" && !modelIsSSD(d.model):
 		return "HDD" // große SATA/USB-Platte: praktisch sicher mechanisch
 	case modelIsHDD(d.model):
 		return "HDD" // am Modellnamen erkannt (Seagate/WD/Toshiba/HGST)
@@ -238,6 +273,7 @@ type config struct {
 	Options      options
 	Profiles     map[string]profile
 	Access       map[string]float64 // gemessene Zugriffszeit je Laufwerk in ms
+	AccessRev    int                // womit gemessen wurde, siehe accessRev
 	StartTest    int                // Test beim Programmstart: siehe startTest*
 	AutoCopy     bool               // Kopieren ohne Nachfrage-Fenster (Automatik)
 	Welcomed     bool               // Erststart-Begrüßung schon gezeigt
@@ -327,18 +363,51 @@ func appDir() string {
 	return d
 }
 
-func loadConfig() config {
-	c := defaultConfig()
-	if b, err := os.ReadFile(filepath.Join(appDir(), "config.json")); err == nil {
-		if json.Unmarshal(b, &c) != nil {
+// readConfig liest Einstellungen, auch von anderen Ständen: Fehlende Zeilen behalten die
+// Vorgabe, unbekannte zählen nicht, und passt eine nicht, bleiben alle übrigen erhalten.
+// broken: Es ging etwas verloren.
+func readConfig(b []byte) (c config, broken bool) {
+	c = defaultConfig()
+	if err := json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &c); err != nil {
+		broken = true
+		if e := new(json.UnmarshalTypeError); !errors.As(err, &e) { // gar kein lesbarer Text
 			c = defaultConfig()
-			os.WriteFile(filepath.Join(appDir(), "config-beschaedigt.json"), b, 0o644)
 		}
 	}
 	if c.Profiles == nil {
 		c.Profiles = map[string]profile{}
 	}
-	c.Options.Move, c.Options.SameDisk = false, false
+	o, std := &c.Options, defaultConfig().Options
+	o.Move, o.SameDisk = false, false
+	for _, v := range [][2]*int{{&o.Workers, &std.Workers}, {&o.AutoMax, &std.AutoMax}, {&o.BlockMB, &std.BlockMB}} {
+		if *v[0] <= 0 {
+			*v[0] = *v[1]
+		}
+	}
+	if c.PreviewZoom <= 0 {
+		c.PreviewZoom = 1
+	}
+	if c.AccessRev < accessRev { // früher galt manche Festplatte wegen ihres Caches als SSD: neu messen
+		for k, ms := range c.Access {
+			if ms <= accessSSD {
+				delete(c.Access, k)
+			}
+		}
+		c.AccessRev = accessRev
+	}
+	return c, broken
+}
+
+const accessRev = 1
+
+func loadConfig() config {
+	c := defaultConfig()
+	if b, err := os.ReadFile(filepath.Join(appDir(), "config.json")); err == nil {
+		var broken bool
+		if c, broken = readConfig(b); broken {
+			os.WriteFile(filepath.Join(appDir(), "config-beschaedigt.json"), b, 0o644)
+		}
+	}
 	c.measLoad()
 	return c
 }

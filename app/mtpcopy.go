@@ -174,6 +174,7 @@ func (a *app) mtpPush(src []source, target string) {
 	}
 	mtpCopying.Store(true)
 	defer mtpCopying.Store(false)
+	defer a.powerCopy(sourcePaths(src), nil)()
 	err := a.busyWarn("Aufs Gerät übertragen (MTP) ...", "⚠ Gerät jetzt NICHT im Explorer oder anderswo öffnen!", func(stop func() bool, show func(string)) error {
 		for _, s := range src {
 			if stop() {

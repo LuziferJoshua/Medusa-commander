@@ -479,12 +479,13 @@ func inspectDisk(path string) diskInfo {
 	q.id = 7 // StorageDeviceSeekPenaltyProperty
 	if windows.DeviceIoControl(h, ioctlQueryProperty, (*byte)(unsafe.Pointer(&q)), uint32(unsafe.Sizeof(q)), &buf[0], 12, &n, nil) == nil && n >= 9 {
 		d.rotating = buf[8] != 0
+		d.seek = d.rotating && !d.ram && (d.bus == "SATA" || d.bus == "ATA")
 	}
 	if d.ram {
 		d.rotating = false
 		return d // hat keine Gesundheitswerte
 	}
-	if !d.rotating && ((d.bus != "NVMe" && d.bytes >= 3<<40) || modelIsHDD(d.model)) {
+	if !d.rotating && ((d.bus != "NVMe" && d.bytes >= 3<<40 && !modelIsSSD(d.model)) || modelIsHDD(d.model)) {
 		d.rotating = true // große Platte oder HDD-Modellname: mechanisch (Seek-Penalty unzuverlässig)
 	}
 	d.health, d.healthNote = diskHealth.get(physDevice(d.number)+"|"+d.model, time.Now(), func() (int, string) { return readHealth(d.number, d.bus) })

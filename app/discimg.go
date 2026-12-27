@@ -801,10 +801,12 @@ func (a *app) discPull(src []source, target string, move bool) {
 	dst := a.abs(target)
 	var c discCopy
 	start := time.Now()
+	power := a.powerCopy(sourcePaths(src), []string{dst})
 	err := a.busy("Aus dem Image kopieren ...", func(stop func() bool, show func(string)) error {
 		c.stop, c.show = stop, show
 		return c.run(src, dst)
 	})
+	power()
 	var ch idxChange
 	ch.add(&ch.tree, dst)
 	ch.apply()

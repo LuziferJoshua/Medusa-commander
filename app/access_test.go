@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -227,5 +228,69 @@ func TestBusySSD(t *testing.T) {
 	setAccess("busy-name", 8)
 	if m := (diskInfo{key: "busy-name", bus: "SATA", model: "Samsung SSD 850 EVO 500GB"}).media(); m != "SSD" {
 		t.Error(m)
+	}
+}
+
+func TestDriveClass(t *testing.T) {
+	for m, want := range map[string]string{
+		"ST10000DM0004-1ZC101": "HDD", "ST8000DM004-2CX188": "HDD", "WDC WD40EZRZ-00GXCB0": "HDD", "WD80EFAX": "HDD", "TOSHIBA HDWD130": "HDD",
+		"TOSHIBA DT01ACA300": "HDD", "HGST HUH728080ALE600": "HDD", "HUS726060ALE610": "HDD", "Hitachi HDS721010CLA332": "HDD",
+		"WDC WDS500G2B0A-00SM50": "SSD", "WDS400T2B0A": "SSD", "Samsung SSD 870 QVO 4TB": "SSD", "CT4000MX500SSD1": "SSD", "TOSHIBA-TR200": "SSD",
+		"TOSHIBA THNSNK256GVN8": "SSD", "TOSHIBA KSG60ZMV256G": "SSD", "ST480HM000": "SSD", "HGST HUSMM1640ASS204": "SSD",
+	} {
+		if g := (diskInfo{key: "klasse", model: m, bus: "SATA", bytes: 500 << 30}).media(); g != want {
+			t.Error(m, g)
+		}
+		if g := (diskInfo{key: "klasse", model: m, bus: "SATA", bytes: 4 << 40}).media(); g != want && m[:2] != "TO" {
+			t.Error("4 TB", m, g)
+		}
+	}
+	// Das RAM-Disk-Ergebnis vom 27.12.: 4564 MB/s, 74820 Sprünge je Sekunde.
+	ram := profile{SeqRead: 4564e6, RndRead: 74820 * 4096, RndWide: false}
+	for bus, want := range map[string]string{"": ramDisk, "SATA": ramDisk, "NVMe": "SSD NVMe", "USB": "SSD NVMe"} {
+		noteProfile("ram"+bus, ram)
+		if d := (diskInfo{key: "ram" + bus, bus: bus, model: "Virtual Disk"}); d.media() != want {
+			t.Error(bus, d.media())
+		}
+	}
+	if s := seenAs(diskInfo{key: "ram", bus: ""}); s != "RAM-Disk, liegt im Arbeitsspeicher" {
+		t.Error(s)
+	}
+	// Eine NVMe-SSD, die der Treiber anders nennt, ist schnell, springt aber langsamer.
+	noteProfile("versteckt", profile{SeqRead: 5000e6, RndRead: 60e6, RndWide: true})
+	if g := (diskInfo{key: "versteckt", model: "Pool"}).media(); g != "SSD" {
+		t.Error(g)
+	}
+	// So gemeldet: Festplatte mit 250 MB/s beim Lesen und Schreiben, alles aus dem Cache.
+	cached := profile{SeqRead: 250e6, Rate: 250e6, RndRead: 60e6, RndWide: true}
+	noteProfile("cache", cached)
+	setAccess("cache", 0.1)
+	for _, d := range []diskInfo{{model: "ST10000DM0004-1ZC101", bus: "SATA"}, {model: "WDC WD80EFAX-68KNBN0", bus: "USB"}, {model: "Unbekannt", bus: "SATA", rotating: true, seek: true}} {
+		d.key = "cache"
+		if d.media() != "HDD" || !strings.HasPrefix(seenAs(d), "mechanische Platte (") {
+			t.Error(d, d.media(), seenAs(d))
+		}
+	}
+	if g := (diskInfo{key: "cache", model: "Samsung SSD 860", bus: "SATA", rotating: true}).media(); g != "SSD" {
+		t.Error(g)
+	}
+	// Auch ein Cache-Programm im Arbeitsspeicher macht sie nicht zur RAM-Disk.
+	noteProfile("cache", ram)
+	if g := (diskInfo{key: "cache", model: "ST10000DM0004-1ZC101", bus: "SATA"}).media(); g != "HDD" {
+		t.Error(g)
+	}
+	// Ein sauberer Test stellt eine falsche Zugriffszeit richtig, ohne Namen und Windows.
+	setAccess("falsch", 0.1)
+	noteProfile("falsch", profile{SeqRead: 250e6, RndRead: 0.9e6, RndWide: true})
+	if g := measOf("falsch").kind(); g != "HDD" {
+		t.Error(g)
+	}
+	// Fast leere Platte: immer dieselben Stellen. Volle Platte: überall.
+	var near, far []int64
+	for i := range int64(24) {
+		near, far = append(near, i*4096+(i%3)<<30), append(far, i<<34)
+	}
+	if spread(near) || !spread(far) {
+		t.Error("Streuung")
 	}
 }

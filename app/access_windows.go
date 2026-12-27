@@ -77,17 +77,19 @@ func measureAccess(path string) (float64, bool) {
 	read(clusters / 2) // weckt eine schlafende Platte, zählt nicht
 	const want = 24
 	end := time.Now().Add(3 * time.Second)
-	sample := func(next func() int64) (out []time.Duration) {
+	sample := func(next func() int64) (out []time.Duration, at []int64) {
+		seen := map[int64]bool{}
 		for tries := 0; len(out) < want && tries < 600 && time.Now().Before(end); tries++ {
-			if lcn := next(); lcn >= 0 {
+			if lcn := next(); lcn >= 0 && !seen[lcn] {
+				seen[lcn] = true
 				if d, ok := read(lcn); ok {
-					out = append(out, d)
+					out, at = append(out, d), append(at, lcn*cluster)
 				}
 			}
 		}
-		return out
+		return out, at
 	}
-	if ms, ok := accessOf(sample(func() int64 { // belegte Blöcke
+	d, at := sample(func() int64 { // belegte Blöcke
 		start, _, bits := bitmap(rand.Int63n(clusters))
 		if len(bits) == 0 {
 			return -1
@@ -103,9 +105,11 @@ func measureAccess(path string) (float64, bool) {
 			}
 		}
 		return -1
-	}), true); ok {
+	})
+	if ms, ok := accessOf(d, spread(at)); ok {
 		return ms, true
 	}
 	end = time.Now().Add(time.Second) // fast leer: irgendwo lesen
-	return accessOf(sample(func() int64 { return rand.Int63n(clusters) }), false)
+	d, _ = sample(func() int64 { return rand.Int63n(clusters) })
+	return accessOf(d, false)
 }

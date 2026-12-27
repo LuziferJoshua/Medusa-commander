@@ -20,6 +20,7 @@ func (a *app) idevPull(src []source, target string) {
 		}
 	}
 	rest := a.awakeCopying(dst)
+	power := a.powerCopy(nil, []string{dst})
 	err := a.busyWarn("Sichern vom Apple-Gerät ...", "⚠ Gerät jetzt NICHT im Explorer oder anderswo öffnen!", func(stop func() bool, show func(string)) error {
 		if e := os.MkdirAll(lp(dst), 0o777); e != nil {
 			return e
@@ -38,6 +39,7 @@ func (a *app) idevPull(src []source, target string) {
 		return nil
 	})
 	rest()
+	power()
 	a.reload()
 	a.fault(err)
 }
@@ -50,6 +52,8 @@ func (a *app) idevBackup(udid, target string) {
 		return
 	}
 	dst = a.abs(in)
+	defer a.awakeCopying(dst)()
+	defer a.powerCopy(nil, []string{dst})()
 	err := a.busyWarn("Komplett-Backup (Apple) ...", "⚠ Gerät jetzt NICHT im Explorer oder anderswo öffnen!", func(stop func() bool, show func(string)) error {
 		if e := os.MkdirAll(lp(dst), 0o777); e != nil {
 			return e

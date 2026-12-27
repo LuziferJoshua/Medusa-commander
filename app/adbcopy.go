@@ -96,6 +96,7 @@ func (a *app) adbPush(src []source, target string) {
 	}
 	adbCopying.Store(true)
 	defer adbCopying.Store(false)
+	defer a.powerCopy(sourcePaths(src), nil)()
 	err := a.busyWarn("Aufs Gerät übertragen (ADB) ...", "⚠ Gerät jetzt NICHT im Explorer oder anderswo öffnen!", func(stop func() bool, show func(string)) error {
 		adbRun("-s", serial, "shell", "mkdir", "-p", shq(rem)) // Zielordner anlegen
 		for i, s := range src {

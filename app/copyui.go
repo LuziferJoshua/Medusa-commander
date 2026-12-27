@@ -94,6 +94,9 @@ func (a *app) busyLive(warn, hint string, width, rows int, key func(rune), fn fu
 		t := text.Load().(liveText)
 		x, y, w := a.box(t.title, width, h, colDlg)
 		by, bx := y+rows+1, x
+		if t := a.power.show(); t != "" {
+			a.solid(x, y, fit(t, w), colDim, colDlg)
+		}
 		if n := len(t.lines); n > 0 && strings.HasPrefix(t.lines[n-1], liveButton) {
 			s := runewidth.Truncate(t.lines[n-1][len(liveButton):], w, "")
 			t.lines = t.lines[:n-1]
@@ -565,6 +568,15 @@ func (a *app) drawJob(j *job, verb string, rate, avg10, rd, wr float64, hist []f
 	a.ghost(0, h-2, "╚"+strings.Repeat("═", w-2)+"╝", colFrame)
 	a.ghost(3, 0, " "+verb+" ", colTitle)
 	x, iw := 3, w-6
+	if t := j.power.show(); t != "" { // rechts oben, neben der Fehlerzahl
+		right := w - 3
+		if nerr > 0 {
+			right -= len(fmt.Sprintf(" %d Fehler ", nerr)) + 1
+		}
+		left := 3 + runewidth.StringWidth(verb) + 3
+		t = runewidth.Truncate(" "+t+" ", max(right-left, 0), "~")
+		a.ghost(right-runewidth.StringWidth(t), 0, t, colMark)
+	}
 
 	done, all := j.done.Load(), j.plan.bytes
 	pct := 100.0
@@ -695,6 +707,9 @@ func buildReport(j *job, skipped int, label string) jobReport {
 	if j.restNo > 0 {
 		t += fmt.Sprintf("\n%d Erholungspausen/Neustarts eingelegt", j.restNo)
 	}
+	if p := j.power.result(); p != "" {
+		t += "\n" + p
+	}
 	if errors.Is(j.fatal, errSourceGone) {
 		t += "\n\n⚠ Mehrere Quelldateien wurden WÄHREND des Kopierens entfernt – sehr wahrscheinlich\n" +
 			"vom Virenschutz. Vorgang angehalten, um die Quelle nicht weiter zu gefährden.\n" +
@@ -815,6 +830,17 @@ func (a *app) startTest() {
 	}
 }
 
+// seenAs: das Ergebnis der Messung in Worten.
+func seenAs(d diskInfo) string {
+	if d.media() == ramDisk {
+		return "RAM-Disk, liegt im Arbeitsspeicher"
+	}
+	if d.surelyHDD() && measOf(d.key).kind() == "SSD" {
+		return "mechanische Platte (die schnellen Zugriffe kamen aus einem Cache)"
+	}
+	return map[string]string{"HDD": "mechanische Platte", "SSD": "SSD/Flash, nichts Mechanisches", "": "nicht eindeutig, gilt als " + d.media()}[measOf(d.key).kind()]
+}
+
 // benchOne misst ein Laufwerk und speichert das Ergebnis im Profil pr.
 func (a *app) benchOne(target string, long bool, pr *profile, stop *atomic.Bool, log func(string)) error {
 	b, err := newBench(target, stop, log)
@@ -829,10 +855,16 @@ func (a *app) benchOne(target string, long bool, pr *profile, stop *atomic.Bool,
 		b.cleanup()
 	}()
 	b.ram = inspectDisk(target).ram
+	if free, _ := freeSpace(target); !b.ram && free > 1<<30 {
+		log("Laufwerk warmlaufen lassen (zählt nicht) ...") // Köpfe geparkt oder Drehzahl reduziert: Der erste Wert wäre zu schlecht
+		if _, err := b.large(1, 32, 256<<20); err != nil {
+			return err
+		}
+	}
 	if in := inspectDisk(target); in.bus != "NVMe" { // zuerst, solange die Platte ruhig ist
 		if ms, ok := calmAccess(in, func() (float64, bool) { return measureAccess(target) }, accessWait); ok {
 			setAccess(in.key, ms)
-			log("Zugriffszeit gemessen: " + map[string]string{"HDD": "mechanische Platte", "SSD": "SSD/Flash, nichts Mechanisches", "": "nicht eindeutig"}[measOf(in.key).kind()] + " (" + accessText(in.key) + ")")
+			log("Zugriffszeit gemessen: " + seenAs(in) + " (" + accessText(in.key) + ")")
 		}
 	}
 	if long {
@@ -857,7 +889,7 @@ func (a *app) benchOne(target string, long bool, pr *profile, stop *atomic.Bool,
 			setAccess(in.key, ms)
 			noteProfile(in.key, q)
 		}
-		log("Daran erkannt: " + map[string]string{"HDD": "mechanische Platte", "SSD": "SSD/Flash, nichts Mechanisches", "": "nicht eindeutig"}[measOf(in.key).kind()])
+		log("Daran erkannt: " + seenAs(in))
 	}
 	log(fmt.Sprintf("ERGEBNIS: empfohlen %d gleichzeitig (kleine Dateien: %d), Block %d MB", q.Workers, q.SmallWorkers, q.BlockMB))
 	log(fmt.Sprintf("FESTGELEGT für dieses Laufwerk: %d gleichzeitige Schreib-, %d Lesevorgänge (darüber bricht das Tempo ein)", q.MaxWrite, q.MaxRead))

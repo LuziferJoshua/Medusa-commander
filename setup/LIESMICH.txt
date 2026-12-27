@@ -90,6 +90,15 @@ SPEZIALFUNKTIONEN
   • Beim Kopieren vom Handy bleibt eine mechanische Zielplatte auf voller
     Fahrt, auch wenn das Handy Pausen macht. Abschaltbar in den
     MTP-Einstellungen („Zielplatte wach halten“).
+  • Alle Kopierfenster zeigen oben, ob mechanische Platten (Quelle und
+    Ziel) arbeiten, wach sind, die Köpfe geparkt haben oder langsamer
+    drehen. Die Frage danach weckt sie nicht. Geht nur als Administrator
+    und bei SATA-Platten im PC, nicht über USB.
+  • Der Laufwerkstest hält eine mechanische Platte nicht mehr für eine SSD,
+    wenn ihr Cache geantwortet hat, und lässt sie vor dem Messen kurz
+    warmlaufen.
+  • Einstellungen bleiben beim Drüberinstallieren erhalten. Passt eine
+    Zeile in der alten Datei nicht, gilt nur für sie die Vorgabe.
   • SMR-sicheres Kopieren ohne Cache-Einbruch, parallele Vorgänge
     einstellbar, Autokalibrierung je Laufwerk.
   • Laufwerkstest / Benchmark, SMART-Status, Medienerkennung

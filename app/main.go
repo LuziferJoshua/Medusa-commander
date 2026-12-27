@@ -22,6 +22,7 @@ const version = "1.0"
 const credit = "powered by Lucifer Joshua — I Am!"
 
 type app struct {
+	power           *powerSet                  // Platten der Kopie, die gerade in busyLive läuft
 	defNews         atomic.Pointer[string]     // Ergebnis des Nachsehens bei Defender, noch nicht gezeigt
 	missWhat        string                     // was bei der letzten Handy-Kopie fehlt, für die Rückfrage
 	defAsked        bool                       // vor dem Geschwindigkeitstest schon nach Defender gefragt
@@ -1649,8 +1650,16 @@ func (a *app) medusaMenu() {
 }
 
 func (a *app) showDisk() {
-	d := inspectDisk(a.p[a.act].path)
+	d := a.driveDisk(a.p[a.act].path)
+	power, perr := powerActive, errNoPower
+	if _, busy, ok := diskOps(d.number); ok && !busy { // zuerst: Das Nächste weckt sie vielleicht
+		power, perr = powerAsk(d)
+	}
+	d = inspectDisk(a.p[a.act].path)
 	t := d.describe()
+	if perr == nil {
+		t += "\n\nGerade jetzt: " + power.String()
+	}
 	if d.smr() {
 		t += "\n\nDiese Platte schreibt mit überlappenden Spuren (SMR). Ist ihr Zwischenspeicher voll, bricht sie ein. Am besten 1 Datei gleichzeitig und Schutz an."
 	} else {

@@ -82,6 +82,7 @@ type job struct {
 	restEnd  time.Time // Null: wartet noch auf laufende Zugriffe
 	restNo   int
 	events   []string
+	power    *powerSet // Zustand der Platten, steht vor run fest
 	errs     []string
 	dirErrs  []string   // Fehler bei Ordnern
 	badNames []fileItem // Name geht am Ziel nicht

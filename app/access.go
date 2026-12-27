@@ -32,6 +32,7 @@ type diskMeas struct {
 	ratio float64 // Lesen am Stück : kreuz und quer, 0 = unbekannt
 	topR  float64 // höchste gemessene Leserate, 0 = nie getestet
 	topW  float64 // höchste gemessene Schreibrate
+	jump  float64 // ms je Sprung im Laufwerkstest, 0 = unbekannt
 	fast  bool    // im Laufwerkstest so schnell gesprungen, wie es kein Schreib-Lese-Kopf kann
 }
 
@@ -78,8 +79,9 @@ func measProfile(key string, p profile) { // measMu gehalten
 	m := meas[key]
 	m.rate, m.read, m.ratio, m.fast = p.SustainRate, p.SeqRead, p.ratio(), p.jumps()
 	m.topR, m.topW = max(p.ReadPeak, p.SeqRead), max(p.BurstRate, p.Rate, p.SingleRate)
-	if ms, _ := rndAccess(p); m.fast && m.ms > ms { // damals war die Platte beschäftigt
-		m.ms = ms
+	m.jump, _ = rndAccess(p)
+	if m.fast && m.ms > m.jump { // damals war die Platte beschäftigt
+		m.ms = m.jump
 	}
 	meas[key] = m
 }
@@ -121,6 +123,17 @@ func accessOf(d []time.Duration, used bool) (ms float64, ok bool) {
 	slices.Sort(d)
 	ms = max(float64(d[len(d)/4])/1e6, 0.01)
 	return ms, used || ms >= accessHDD
+}
+
+// spread: Lagen die gelesenen Stellen (Bytes) weit genug auseinander? Auf einer fast
+// leeren Platte trifft man sonst immer dieselben paar, und die beantwortet der Cache
+// der Festplatte so schnell wie eine SSD.
+func spread(at []int64) bool {
+	zones := map[int64]bool{}
+	for _, a := range at {
+		zones[a>>26] = true // 64 MB
+	}
+	return len(zones) >= 16
 }
 
 // rndAccess: Zugriffszeit aus dem Laufwerkstest (4 KB kreuz und quer), falls sie
